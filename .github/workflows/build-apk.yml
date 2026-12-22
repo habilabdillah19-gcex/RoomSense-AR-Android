@@ -1,0 +1,85 @@
+name: Build Android APK (RoomSense AR v3)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      signed_release:
+        description: 'Build signed release (owner-managed signing required)'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install Android API 35
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - name: Test and build debug APK
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: gradle --no-daemon testDebugUnitTest lintDebug assembleDebug
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: RoomSenseAR-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Build and verify signed release (manual opt-in)
+        if: github.event_name == 'workflow_dispatch' && inputs.signed_release == true
+        id: signed_release
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set +x
+          if [[ -z "${ANDROID_KEYSTORE_BASE64}" && -z "${ANDROID_STORE_PASSWORD}" && -z "${ANDROID_KEY_ALIAS}" && -z "${ANDROID_KEY_PASSWORD}" ]]; then
+            echo "Release signing is not configured; only the debug APK will be uploaded."
+            echo "built=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ -z "${ANDROID_KEYSTORE_BASE64}" || -z "${ANDROID_STORE_PASSWORD}" || -z "${ANDROID_KEY_ALIAS}" || -z "${ANDROID_KEY_PASSWORD}" ]]; then
+            echo "::error::Release signing configuration is incomplete."
+            exit 1
+          fi
+          umask 077
+          export ANDROID_SIGNING_FILE="$(mktemp "$RUNNER_TEMP/roomsense-signing.XXXXXXXX")"
+          trap 'rm -f -- "$ANDROID_SIGNING_FILE"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_SIGNING_FILE"
+          unset ANDROID_KEYSTORE_BASE64
+          gradle --no-daemon assembleRelease
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app/build/outputs/apk/release/app-release.apk
+          echo "built=true" >> "$GITHUB_OUTPUT"
+      - name: Upload verified signed release APK
+        if: steps.signed_release.outputs.built == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: RoomSenseAR-signed-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30

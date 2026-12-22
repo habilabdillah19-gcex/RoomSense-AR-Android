@@ -1,0 +1,23 @@
+# RoomSense AR v3 P0–P2 — rencana acceptance test
+
+## CI (belum dijalankan)
+- [ ] Gradle 8.9/JDK 17/API 35 resolve dependency.
+- [ ] 8 metode JUnit lulus (RMS, calibration offset, freshness, thresholds, distance, target validation, CSV/JSON/isolasi sesi).
+- [ ] lintDebug lulus, debug APK muncul dan dapat dipasang.
+- [ ] Tanpa signing: debug artifact saja; release tidak diunggah.
+- [ ] Konfigurasi signing tidak lengkap: release step gagal tanpa mengungkap nilai rahasia.
+- [ ] Dengan konfigurasi signing milik pengguna yang valid: apksigner verify berhasil dan artifact signed release muncul.
+
+## Perangkat fisik (belum dijalankan)
+1. API 26–29 dan API 35: jalankan aplikasi; periksa layout dan rotasi; pastikan tidak crash.
+2. Tolak izin kamera: tampilkan ajakan izin, bukan crash. Izinkan kamera; uji ARCore belum terpasang/tidak didukung.
+3. Mode jaringan tanpa izin mikrofon: mode tetap bisa dimulai. Mode suara: izin mikrofon diminta saat mulai.
+4. Tracking: pindah sekitar 0,4 m, kembali lihat posisi terakhir; marker 3D tetap pada titik saat kamera bergerak. Tracking hilang: tidak ada titik baru.
+5. Suara: pembacaan awal kosong/dBFS; bandingkan dengan alat referensi; simpan offset, mulai sesi baru, periksa unit estimasi. Coba cabut izin; error terlihat.
+6. Internet TCP: pastikan nilai ms; matikan data/Wi-Fi dan cek error/timeout yang dibedakan dari nilai valid.
+7. Lokal TCP: masukkan satu IP dan port layanan aktif; cek target salah/port tertutup/dns gagal.
+8. Wi-Fi: cek RSSI dBm saat Wi-Fi terhubung; matikan Wi-Fi, pastikan status 'tidak tersedia'.
+9. Lifecycle: masuk background saat scan; pastikan scan berakhir, sensor berhenti, dan resume dapat mulai sesi baru.
+10. Simpan 2 sesi dengan mode/nama berbeda; ekspor masing-masing. CSV/JSON hanya berisi sampel sesi pilihan. Periksa nilai negatif, koma, tanda kutip, UTC, ID unik dan koordinat.
+11. Restart aplikasi; riwayat masih tersedia. Bersihkan marker tanpa menghapus sesi. Hapus sesi hanya setelah konfirmasi.
+12. Scan panjang: marker dibatasi 120, data lama masih diekspor. Periksa panas, stabilitas, baterai.

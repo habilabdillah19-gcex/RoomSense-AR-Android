@@ -1,0 +1,13 @@
+*.iml
+.gradle
+/local.properties
+/.idea/
+.DS_Store
+/build
+*.keystore
+*.jks
+**/build/
+**/.gradle/
+.env
+.env.*
+roomsense-signing.*
