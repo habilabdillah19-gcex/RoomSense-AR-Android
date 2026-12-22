@@ -1,4 +1,4 @@
-# RoomSense AR v3 — revisi P0–P2
+# RoomSense AR v3.1.0 — P0–P3
 
 Aplikasi Android native untuk pemetaan spasial suara dan jaringan dengan Kotlin, Jetpack Compose, ARCore, dan OpenGL ES 2.0. Terpisah dari proyek GeoAR.
 
@@ -33,5 +33,16 @@ Aplikasi Android native untuk pemetaan spasial suara dan jaringan dengan Kotlin,
 - Marker hanya tersedia dalam frame AR aktif; sesi historis dapat dianalisis atau diekspor, tetapi anchor tidak dapat dipulihkan ke ruangan setelah aplikasi ditutup. Depth testing antarmarker tersedia; occlusion oleh benda nyata belum diterapkan.
 
 ## Status validasi dan pengujian
-Sumber telah direvisi dan diperiksa secara statis. Lingkungan revisi tidak memiliki Android SDK, Gradle, Kotlin compiler, atau perangkat ARCore; kompilasi, lint Android, unit test JUnit, dan uji perangkat belum dijalankan. Tidak ada APK yang diklaim sudah dibuat. Workflow menjalankan unit test dan lint sebelum build.
+Baseline v3.0.3 berhasil dikompilasi dan dibangun melalui GitHub Actions #3 (compile, test, lint, assemble). Revisi v3.1.0 memerlukan verifikasi CI baru; pengujian perangkat fisik belum dilakukan. Workflow menjalankan unit test dan lint sebelum mengunggah APK.
 Lihat `TEST_PLAN.md` untuk verifikasi perangkat dan build selanjutnya.
+
+## v3.1.0 — P3 Spatial Heatmap 3D
+
+- Pilih **Point cloud** (pusat titik nyata) atau **Heatmap 3D** (splat radial transparan pada sel XYZ dengan warna kontinu). Ubah tampilan tanpa menghentikan scan.
+- Interpolasi inverse-distance weighting (IDW) pada grid 0,20 m, hanya dalam radius dukungan sekitar 0,22 m dari segmen dua sampel berurutan yang masih tracking. Segmen dengan jarak >1,10 m atau indeks hilang tidak menghasilkan estimasi. Radius pencarian tetangga 1,10 m; maksimal enam tetangga.
+- Hingga 120 anchor terukur dan 480 sel estimasi terbaru. Worker terpisah menghitung ulang snapshot pose sekitar setiap 500 ms; hasil lama dibuang jika sumber anchor hilang atau sesi berganti.
+- UI membedakan jumlah titik terukur vs sel estimasi, menunjukkan legenda metrik dan ekstrem **terukur** (level suara/latensi tertinggi atau RSSI terlemah).
+- Pengaturan visual: opasitas 15–100%, diameter marker 8–32 cm, dan pilihan menampilkan pusat sampel nyata pada heatmap. Pengaturan tersimpan di perangkat; data pengukuran tidak berubah.
+- Ekspor masih hanya berisi sampel nyata. Tidak ada rekonstruksi ruangan, pemetaan dinding, occlusion benda nyata, model akustik/RF, atau persistensi anchor lintas proses. IDW dB merupakan interpolasi numerik, bukan prediksi energi/propagasi. Warna memakai skala visual tetap, bukan ambang keselamatan.
+- APK v3.1.0 memerlukan pengujian perangkat fisik; v3.0.3 sebelumnya lulus compile, unit test, lint dan build debug pada GitHub Actions #3.
+- Debug APK dari runner yang berbeda dapat memiliki sertifikat debug berbeda. Ekspor sesi dahulu jika Android meminta uninstall versi sebelumnya. Tidak ada perubahan material release signing.

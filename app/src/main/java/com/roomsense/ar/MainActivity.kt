@@ -28,12 +28,14 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -50,6 +52,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -97,6 +100,23 @@ fun RoomSenseScreen(activity: ComponentActivity, model: RoomSenseViewModel = vie
     var exporting by remember { mutableStateOf(false) }
     var modeMenu by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var visualizationName by rememberSaveable {
+        mutableStateOf(prefs.getString("visualization_mode", VisualizationMode.HEATMAP.name) ?: VisualizationMode.HEATMAP.name)
+    }
+    var opacity by rememberSaveable { mutableFloatStateOf(prefs.getFloat("visualization_opacity", .65f).coerceIn(.15f, 1f)) }
+    var radiusM by rememberSaveable { mutableFloatStateOf(prefs.getFloat("visualization_radius", .075f).coerceIn(.04f, .16f)) }
+    var showMeasured by rememberSaveable { mutableStateOf(prefs.getBoolean("visualization_measured", true)) }
+    var visualSettingsOpen by rememberSaveable { mutableStateOf(false) }
+    var heatStats by remember { mutableStateOf(HeatmapStats()) }
+    val visualMode = runCatching { VisualizationMode.valueOf(visualizationName) }.getOrDefault(VisualizationMode.HEATMAP)
+    val visualization = VisualizationOptions(visualMode, opacity, radiusM, showMeasured)
+    LaunchedEffect(visualization) {
+        delay(300)
+        prefs.edit().putString("visualization_mode", visualMode.name)
+            .putFloat("visualization_opacity", opacity).putFloat("visualization_radius", radiusM)
+            .putBoolean("visualization_measured", showMeasured).apply()
+    }
+    LaunchedEffect(hasCamera) { if (!hasCamera) heatStats = HeatmapStats() }
     val activeSession = sessions.firstOrNull { it.id == activeId }
     val scanning = activeId != null
     val currentMode = activeSession?.mode ?: mode
@@ -193,7 +213,8 @@ fun RoomSenseScreen(activity: ComponentActivity, model: RoomSenseViewModel = vie
         if (hasCamera) {
             ArCameraView(activity = activity,
                 request = activeSession?.let { ScanRequest(it.id, it.mode, it.startedElapsedMs, reading) },
-                clearTrigger = clearTrigger, onSampleRecorded = model::record,
+                clearTrigger = clearTrigger, visualization = visualization,
+                onVisualizationChanged = { heatStats = it }, onSampleRecorded = model::record,
                 onTrackingStatus = model::updateArStatus, modifier = Modifier.fillMaxSize())
         }
 
@@ -262,6 +283,27 @@ fun RoomSenseScreen(activity: ComponentActivity, model: RoomSenseViewModel = vie
                     if (scanning && shownReading.detail.isNotBlank()) {
                         Text(shownReading.detail, color = Color(0xFFCBD5E1), style = MaterialTheme.typography.labelSmall)
                     }
+                    Spacer(Modifier.height(5.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        VisualizationMode.entries.forEach { item ->
+                            FilterChip(
+                                selected = visualMode == item,
+                                onClick = { visualizationName = item.name },
+                                label = { Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        IconButton(onClick = { visualSettingsOpen = true }) {
+                            Icon(Icons.Default.Tune, "Pengaturan visualisasi AR")
+                        }
+                    }
+                    val defaultUnit = when (currentMode) {
+                        ScanMode.SOUND -> if (calibrationOffset == null) "dBFS" else "dB SPL (est.)"
+                        ScanMode.TCP_PUBLIC, ScanMode.TCP_LOCAL -> "ms"
+                        ScanMode.WIFI_RSSI -> "dBm"
+                    }
+                    HeatmapLegend(heatStats, currentMode, defaultUnit, visualMode)
                 }
             }
 
@@ -296,7 +338,8 @@ fun RoomSenseScreen(activity: ComponentActivity, model: RoomSenseViewModel = vie
                         Text(lastSession.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         latestSample?.let { sample ->
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Box(Modifier.size(10.dp).background(Color(MeasurementMath.color(sample.mode, sample.reading)), CircleShape))
+                                Box(Modifier.size(10.dp).background(Color(sample.reading.value?.let { HeatmapPalette.color(sample.mode, sample.reading.unit, it) }
+                                    ?: MeasurementMath.color(sample.mode, sample.reading)), CircleShape))
                                 Text("Titik #${sample.index} · ${sample.reading.displayText()}", style = MaterialTheme.typography.bodySmall)
                             }
                         }
@@ -313,7 +356,7 @@ fun RoomSenseScreen(activity: ComponentActivity, model: RoomSenseViewModel = vie
                             }
                         }
                     }
-                    if (scanning) Text("Bergerak perlahan setiap 0,4 m. Lihat kembali titik untuk melihat bola 3D.",
+                    if (scanning) Text("Bergerak perlahan setiap 0,4 m. Lihat kembali jalur yang sudah dipindai.",
                         style = MaterialTheme.typography.labelSmall, color = Color(0xFFCBD5E1))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Button(onClick = { if (scanning) model.stopScan() else startScan() },
@@ -330,6 +373,41 @@ fun RoomSenseScreen(activity: ComponentActivity, model: RoomSenseViewModel = vie
                 }
             }
         }
+    }
+
+    if (visualSettingsOpen) {
+        AlertDialog(onDismissRequest = { visualSettingsOpen = false },
+            title = { Text("Pengaturan visualisasi") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Opasitas")
+                        Text("${(opacity * 100).roundToInt()}%")
+                    }
+                    Slider(value = opacity, onValueChange = { opacity = it }, valueRange = .15f..1f)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Diameter marker")
+                        Text("${(radiusM * 200).roundToInt()} cm")
+                    }
+                    Slider(value = radiusM, onValueChange = { radiusM = it }, valueRange = 0.04f..0.16f)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Titik pengukuran asli")
+                            Text("Tampilkan pusat sampel pada heatmap", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = showMeasured, onCheckedChange = { showMeasured = it },
+                            enabled = visualMode == VisualizationMode.HEATMAP)
+                    }
+                    Text("Heatmap menggunakan interpolasi IDW di sekitar jalur pengukuran. Area transparan adalah estimasi; ekspor tetap hanya memuat titik asli.",
+                        style = MaterialTheme.typography.bodySmall)
+                    Text("Warna bukan ambang keselamatan. Tidak ada occlusion oleh benda nyata atau model propagasi melalui dinding.",
+                        style = MaterialTheme.typography.bodySmall, color = Color(0xFFCBD5E1))
+                    TextButton(onClick = { opacity = .65f; radiusM = .075f; showMeasured = true }) {
+                        Text("Reset visualisasi")
+                    }
+                }
+            }, confirmButton = { TextButton(onClick = { visualSettingsOpen = false }) { Text("Selesai") } })
     }
 
     if (settingsOpen) {
@@ -457,5 +535,53 @@ fun RoomSenseScreen(activity: ComponentActivity, model: RoomSenseViewModel = vie
             text = { Text("Seluruh sampel sesi ini akan dihapus dari riwayat di perangkat. File yang sebelumnya dibagikan tidak dihapus.") },
             confirmButton = { TextButton(onClick = { model.deleteSession(id); deleteId = null; selectedId = null }) { Text("Hapus") } },
             dismissButton = { TextButton(onClick = { deleteId = null }) { Text("Batal") } })
+    }
+}
+
+
+@Composable
+private fun HeatmapLegend(
+    stats: HeatmapStats,
+    fallbackMode: ScanMode,
+    fallbackUnit: String,
+    viewMode: VisualizationMode
+) {
+    val mode = stats.mode ?: fallbackMode
+    val unit = stats.unit.ifBlank { fallbackUnit }
+    val scale = HeatmapPalette.scale(mode, unit)
+    val muted = Color(0xFFCBD5E1)
+    fun tick(value: Double) = if (value % 1.0 == 0.0) String.format(Locale.US, "%.0f", value)
+        else String.format(Locale.US, "%.1f", value)
+    Column(Modifier.fillMaxWidth().padding(bottom = 3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("${mode.shortLabel} · ${scale.unit}", style = MaterialTheme.typography.labelSmall, color = muted)
+            Text(if (viewMode == VisualizationMode.HEATMAP) "${stats.measured} asli · ${stats.estimated} estimasi"
+                else "${stats.measured} titik aktif", style = MaterialTheme.typography.labelSmall, color = muted)
+        }
+        Box(Modifier.fillMaxWidth().height(8.dp).background(
+            Brush.horizontalGradient(listOf(Color(HeatmapPalette.COOL), Color(HeatmapPalette.MID), Color(HeatmapPalette.HOT))),
+            RoundedCornerShape(6.dp)
+        ))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(tick(scale.favorable), style = MaterialTheme.typography.labelSmall)
+            Text(tick(scale.middle), style = MaterialTheme.typography.labelSmall)
+            Text(tick(scale.unfavorable), style = MaterialTheme.typography.labelSmall)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(if (mode == ScanMode.WIFI_RSSI) "Kuat" else "Rendah", style = MaterialTheme.typography.labelSmall, color = muted)
+            Text(if (mode == ScanMode.WIFI_RSSI) "Lemah" else "Tinggi", style = MaterialTheme.typography.labelSmall, color = muted)
+        }
+        stats.extremeMeasured?.let { v ->
+            val label = when (mode) {
+                ScanMode.SOUND -> "Suara tertinggi"
+                ScanMode.WIFI_RSSI -> "Sinyal terlemah"
+                else -> "Latensi tertinggi"
+            }
+            Text("$label (terukur): ${String.format(Locale.US, "%.1f", v)} ${scale.unit}",
+                style = MaterialTheme.typography.labelSmall, color = Color(HeatmapPalette.color(mode, unit, v)))
+        }
+        if (viewMode == VisualizationMode.HEATMAP && stats.measured < 2) {
+            Text("Butuh ≥2 titik berdekatan untuk interpolasi.", style = MaterialTheme.typography.labelSmall, color = muted)
+        }
     }
 }

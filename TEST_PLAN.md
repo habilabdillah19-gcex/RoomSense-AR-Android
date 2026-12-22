@@ -21,3 +21,15 @@
 10. Simpan 2 sesi dengan mode/nama berbeda; ekspor masing-masing. CSV/JSON hanya berisi sampel sesi pilihan. Periksa nilai negatif, koma, tanda kutip, UTC, ID unik dan koordinat.
 11. Restart aplikasi; riwayat masih tersedia. Bersihkan marker tanpa menghapus sesi. Hapus sesi hanya setelah konfirmasi.
 12. Scan panjang: marker dibatasi 120, data lama masih diekspor. Periksa panas, stabilitas, baterai.
+
+## P3 — Spatial Heatmap 3D (v3.1.0)
+- [ ] Unit test midpoint IDW, batas gap/indeks, dukungan 3D, batas keluaran, skala warna kontinu, dan ekstrem pengukuran.
+- [ ] Alihkan Point cloud ↔ Heatmap 3D saat scan berlangsung; jumlah sampel tidak reset.
+- [ ] Pindahkan ponsel 0,4–0,8 m di depan permukaan bertekstur; lihat kembali. Bola nyata dan gradasi melekat ke koordinat dunia, bukan layar.
+- [ ] Mulai dari satu titik: hanya titik nyata, tidak ada sel estimasi. Lalu ambil titik berdekatan dan periksa estimasi muncul; lompati jarak >1,10 m dan pastikan celah tidak diisi estimasi.
+- [ ] Uji perubahan ketinggian; sel estimasi mengikuti XYZ dan bukan proyeksi datar.
+- [ ] Ubah opasitas, diameter, dan toggle pusat sampel tanpa memulai sesi baru.
+- [ ] Uji keempat mode; dBm Wi-Fi semakin negatif semakin merah, suara/latensi semakin tinggi semakin merah; legenda menggunakan unit sesi aktif.
+- [ ] Kehilangan tracking, clear marker, dan scan baru harus membuang field lama; setelah stop, heatmap sesi terakhir dapat dilihat selama frame AR masih aktif.
+- [ ] Ekspor CSV/JSON: nomor dan jumlah data sesuai sampel nyata, sel interpolasi tidak tercampur.
+- [ ] Uji scan panjang dan FPS/termal; anchor dan sel estimasi tidak melampaui 120 dan 480.

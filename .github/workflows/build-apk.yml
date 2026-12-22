@@ -39,7 +39,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-          cache-disabled: true
+          cache-disabled: ${{ github.event_name == 'workflow_dispatch' && inputs.signed_release == true }}
       - name: Test and build debug APK
         env:
           BUILD_NUMBER: ${{ github.run_number }}

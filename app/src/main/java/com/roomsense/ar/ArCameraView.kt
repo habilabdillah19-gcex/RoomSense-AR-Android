@@ -33,6 +33,9 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.PI
@@ -44,18 +47,22 @@ fun ArCameraView(
     activity: androidx.activity.ComponentActivity,
     request: ScanRequest?,
     clearTrigger: Int,
+    visualization: VisualizationOptions,
+    onVisualizationChanged: (HeatmapStats) -> Unit,
     onSampleRecorded: (RoomSample, String) -> Unit,
     onTrackingStatus: (ArStatus) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val latestSample by rememberUpdatedState(onSampleRecorded)
     val latestStatus by rememberUpdatedState(onTrackingStatus)
+    val latestVisualization by rememberUpdatedState(onVisualizationChanged)
     val renderer = remember(activity) {
-        ArRenderer(activity, { sample, frameId -> latestSample(sample, frameId) }, { latestStatus(it) })
+        ArRenderer(activity, { sample, frameId -> latestSample(sample, frameId) },
+            { latestStatus(it) }, { latestVisualization(it) })
     }
     var view by remember { mutableStateOf<GLSurfaceView?>(null) }
 
-    SideEffect { renderer.updateRequest(request, clearTrigger) }
+    SideEffect { renderer.updateRequest(request, clearTrigger, visualization) }
 
     AndroidView(modifier = modifier, factory = { ctx ->
         GLSurfaceView(ctx).apply {
@@ -164,20 +171,24 @@ private class ArSessionController(
     }
 }
 
-private data class Marker(val anchor: Anchor, val argb: Long)
-private data class RenderRequest(val scan: ScanRequest?, val clearTrigger: Int)
+private data class Marker(val anchor: Anchor, val index: Int, val mode: ScanMode, val unit: String, val value: Double)
+private data class TrackedMarker(val marker: Marker, val sample: SpatialValue)
+private data class RenderRequest(val scan: ScanRequest?, val clearTrigger: Int, val visualization: VisualizationOptions)
+private data class FieldResult(val generation: Long, val cells: List<HeatCell>)
+private data class HeatBlob(val position: Vec3, val color: Long, val alpha: Float)
 
 private class ArRenderer(
     private val activity: Activity,
     private val onSample: (RoomSample, String) -> Unit,
-    private val onStatus: (ArStatus) -> Unit
+    private val onStatus: (ArStatus) -> Unit,
+    private val onVisualization: (HeatmapStats) -> Unit
 ) : GLSurfaceView.Renderer {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var alive = true
     @Volatile private var session: Session? = null
     @Volatile var frameId: String? = null
         private set
-    @Volatile private var request = RenderRequest(null, 0)
+    @Volatile private var request = RenderRequest(null, 0, VisualizationOptions())
 
     private var lastStatus: ArStatus? = null
     private val statusLock = Any()
@@ -185,6 +196,19 @@ private class ArRenderer(
     private var boundTexture = false
     private var backgroundProgram = 0
     private var sphereProgram = 0
+    private var heatProgram = 0
+    // The worker receives immutable numeric snapshots, never ARCore Anchor references.
+    private val fieldWorker = Executors.newSingleThreadExecutor()
+    private val fieldInFlight = AtomicBoolean(false)
+    private val completedField = AtomicReference<FieldResult?>(null)
+    private var fieldGeneration = 0L
+    private var fieldCells: List<HeatCell> = emptyList()
+    private var lastTrackedIds: List<Int> = emptyList()
+    private var nextFieldMs = 0L
+    private var lastStats: HeatmapStats? = null
+    private val heatVertices: FloatBuffer = ByteBuffer.allocateDirect(
+        (SpatialHeatmap.MAX_SAMPLES + SpatialHeatmap.MAX_CELLS) * 6 * HEAT_STRIDE * 4
+    ).order(ByteOrder.nativeOrder()).asFloatBuffer()
     private var width = 1
     private var height = 1
     private var previousRotation = -1
@@ -206,8 +230,8 @@ private class ArRenderer(
     private val viewModel = FloatArray(16)
     private val mvp = FloatArray(16)
 
-    fun updateRequest(scan: ScanRequest?, clearTrigger: Int) {
-        request = RenderRequest(scan, clearTrigger)
+    fun updateRequest(scan: ScanRequest?, clearTrigger: Int, visualization: VisualizationOptions) {
+        request = RenderRequest(scan, clearTrigger, visualization)
     }
 
     fun attachSession(newSession: Session, id: String) {
@@ -233,6 +257,8 @@ private class ArRenderer(
 
     fun releaseCallbacks() {
         alive = false
+        fieldWorker.shutdownNow()
+        completedField.set(null)
         main.removeCallbacksAndMessages(null)
     }
 
@@ -262,6 +288,7 @@ private class ArRenderer(
         try {
             backgroundProgram = createProgram(BACKGROUND_VERTEX, BACKGROUND_FRAGMENT)
             sphereProgram = createProgram(SPHERE_VERTEX, SPHERE_FRAGMENT)
+            heatProgram = createProgram(HEAT_VERTEX, HEAT_FRAGMENT)
         } catch (e: Exception) {
             glError = true
             report(ArStatus("OpenGL gagal: ${e.message}", frameId))
@@ -306,9 +333,16 @@ private class ArRenderer(
                 if (tracking) "AR tracking aktif · koordinat lokal" else "Tracking: ${camera.trackingFailureReason.name}",
                 id, tracking
             ))
-            if (!tracking || frame.timestamp == 0L) return
+            if (!tracking || frame.timestamp == 0L) {
+                if (lastTrackedIds.isNotEmpty()) {
+                    invalidateField()
+                    lastTrackedIds = emptyList()
+                }
+                reportVisualization(HeatmapStats())
+                return
+            }
             pending.scan?.let { scan -> recordIfReady(current, camera, scan, id) }
-            drawMarkers(camera)
+            drawVisualization(camera, pending.visualization)
         } catch (e: Exception) {
             report(ArStatus("AR terganggu: ${e.javaClass.simpleName}", id))
         }
@@ -332,11 +366,10 @@ private class ArRenderer(
         // Bound native ARCore anchors; older samples remain in the exported session.
         if (markers.size >= MAX_MARKERS) runCatching { markers.removeFirst().anchor.detach() }
         val anchor = current.createAnchor(pose)
-        val argb = MeasurementMath.color(scan.mode, reading)
-        markers.addLast(Marker(anchor, argb))
+        sampleCounter++
+        markers.addLast(Marker(anchor, sampleCounter, scan.mode, reading.unit, checkNotNull(reading.value)))
         lastPosition = pos
         lastReadingTime = reading.elapsedMs
-        sampleCounter++
         val sample = RoomSample(
             sessionId = scan.sessionId, index = sampleCounter, timestampIso = Instant.now().toString(),
             mode = scan.mode, reading = reading, x = pos[0], y = pos[1], z = pos[2]
@@ -347,6 +380,9 @@ private class ArRenderer(
     private fun clearMarkers() {
         markers.forEach { runCatching { it.anchor.detach() } }
         markers.clear()
+        invalidateField()
+        lastTrackedIds = emptyList()
+        reportVisualization(HeatmapStats())
         sampleCounter = 0
         lastPosition = null
         lastReadingTime = -1L
@@ -380,10 +416,134 @@ private class ArRenderer(
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
     }
 
-    private fun drawMarkers(camera: Camera) {
+    private fun invalidateField() {
+        fieldGeneration++
+        fieldCells = emptyList()
+        completedField.set(null)
+        nextFieldMs = 0L
+    }
+
+    private fun reportVisualization(stats: HeatmapStats) {
+        synchronized(statusLock) {
+            if (!alive || lastStats == stats) return
+            lastStats = stats
+            main.post { if (alive) onVisualization(stats) }
+        }
+    }
+
+    private fun drawVisualization(camera: Camera, options: VisualizationOptions) {
         camera.getProjectionMatrix(projection, 0, 0.05f, 100f)
         camera.getViewMatrix(view, 0)
+        val tracked = markers.mapNotNull { marker ->
+            if (marker.anchor.trackingState != TrackingState.TRACKING) return@mapNotNull null
+            val p = marker.anchor.pose
+            val position = Vec3(p.tx(), p.ty(), p.tz())
+            if (!position.finite()) null else TrackedMarker(marker, SpatialValue(marker.index, position, marker.value))
+        }
+        val ids = tracked.map { it.marker.index }
+        if (ids != lastTrackedIds) {
+            // Drop estimates as soon as a source anchor is lost or a new session starts.
+            invalidateField()
+            lastTrackedIds = ids
+        }
+        val first = tracked.firstOrNull()
+        if (first == null) {
+            reportVisualization(HeatmapStats())
+            return
+        }
+        val mode = first.marker.mode
+        val unit = first.marker.unit
+        val values = tracked.map { it.sample }
+        if (options.mode == VisualizationMode.HEATMAP) {
+            completedField.getAndSet(null)?.let {
+                if (it.generation == fieldGeneration) fieldCells = it.cells
+            }
+            val now = SystemClock.elapsedRealtime()
+            if (now >= nextFieldMs && values.size >= 2 && fieldInFlight.compareAndSet(false, true)) {
+                val gen = fieldGeneration
+                nextFieldMs = now + 500L
+                fieldWorker.execute {
+                    try {
+                        val cells = SpatialHeatmap.build(values)
+                        if (alive) completedField.set(FieldResult(gen, cells))
+                    } finally {
+                        fieldInFlight.set(false)
+                    }
+                }
+            }
+            drawHeatmap(values, fieldCells, mode, unit, options)
+        }
+        // Real sample centers are deliberately distinguishable from translucent estimates.
+        if (options.mode == VisualizationMode.POINT_CLOUD || options.showMeasured) {
+            drawMarkers(tracked, options, mode, unit)
+        }
+        reportVisualization(HeatmapStats(mode, unit, values.size,
+            if (options.mode == VisualizationMode.HEATMAP) fieldCells.size else 0,
+            HeatmapPalette.extreme(mode, values)))
+    }
+
+    private fun depth(p: Vec3): Float = view[2] * p.x + view[6] * p.y + view[10] * p.z + view[14]
+
+    private fun drawHeatmap(
+        values: List<SpatialValue>, cells: List<HeatCell>, mode: ScanMode, unit: String,
+        options: VisualizationOptions
+    ) {
+        val blobs = ArrayList<HeatBlob>(values.size + cells.size)
+        values.forEach {
+            blobs.add(HeatBlob(it.position, HeatmapPalette.color(mode, unit, it.value), options.safeOpacity * .76f))
+        }
+        cells.forEach {
+            blobs.add(HeatBlob(it.position, HeatmapPalette.color(mode, unit, it.value), options.safeOpacity * .34f))
+        }
+        // Correct back-to-front alpha compositing in camera space.
+        blobs.sortBy { depth(it.position) }
+        heatVertices.clear()
+        for (blob in blobs) {
+            val rgb = blob.color
+            val r = ((rgb shr 16) and 255).toFloat() / 255f
+            val g = ((rgb shr 8) and 255).toFloat() / 255f
+            val b = (rgb and 255).toFloat() / 255f
+            for (i in BILLBOARD_CORNERS.indices step 2) {
+                heatVertices.put(blob.position.x).put(blob.position.y).put(blob.position.z)
+                heatVertices.put(BILLBOARD_CORNERS[i]).put(BILLBOARD_CORNERS[i + 1])
+                heatVertices.put(r).put(g).put(b).put(blob.alpha)
+            }
+        }
+        heatVertices.flip()
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        GLES20.glDepthMask(false)
+        GLES20.glUseProgram(heatProgram)
+        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(heatProgram, "u_View"), 1, false, view, 0)
+        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(heatProgram, "u_Projection"), 1, false, projection, 0)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(heatProgram, "u_Radius"), .14f + options.safeRadius * 1.2f)
+        val center = GLES20.glGetAttribLocation(heatProgram, "a_Center")
+        val corner = GLES20.glGetAttribLocation(heatProgram, "a_Corner")
+        val color = GLES20.glGetAttribLocation(heatProgram, "a_Color")
+        for (attribute in intArrayOf(center, corner, color)) GLES20.glEnableVertexAttribArray(attribute)
+        val stride = HEAT_STRIDE * 4
+        heatVertices.position(0)
+        GLES20.glVertexAttribPointer(center, 3, GLES20.GL_FLOAT, false, stride, heatVertices)
+        heatVertices.position(3)
+        GLES20.glVertexAttribPointer(corner, 2, GLES20.GL_FLOAT, false, stride, heatVertices)
+        heatVertices.position(5)
+        GLES20.glVertexAttribPointer(color, 4, GLES20.GL_FLOAT, false, stride, heatVertices)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, blobs.size * 6)
+        for (attribute in intArrayOf(center, corner, color)) GLES20.glDisableVertexAttribArray(attribute)
+        GLES20.glDepthMask(true)
+        GLES20.glDisable(GLES20.GL_BLEND)
+    }
+
+    private fun drawMarkers(tracked: List<TrackedMarker>, options: VisualizationOptions, mode: ScanMode, unit: String) {
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        val alpha = if (options.mode == VisualizationMode.HEATMAP) .92f else options.safeOpacity
+        val transparent = alpha < .99f
+        if (transparent) {
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            GLES20.glDepthMask(false)
+        }
         GLES20.glUseProgram(sphereProgram)
         val position = GLES20.glGetAttribLocation(sphereProgram, "a_Position")
         val matrixLoc = GLES20.glGetUniformLocation(sphereProgram, "u_Mvp")
@@ -391,19 +551,24 @@ private class ArRenderer(
         sphere.position(0)
         GLES20.glEnableVertexAttribArray(position)
         GLES20.glVertexAttribPointer(position, 3, GLES20.GL_FLOAT, false, 0, sphere)
-        for (marker in markers) {
-            if (marker.anchor.trackingState != TrackingState.TRACKING) continue
-            marker.anchor.pose.toMatrix(model, 0)
-            Matrix.scaleM(model, 0, 0.075f, 0.075f, 0.075f)
+        val ordered = if (transparent) tracked.sortedBy { depth(it.sample.position) } else tracked
+        for (point in ordered) {
+            val p = point.sample.position
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, p.x, p.y, p.z)
+            val radius = options.safeRadius * if (options.mode == VisualizationMode.HEATMAP) .60f else 1f
+            Matrix.scaleM(model, 0, radius, radius, radius)
             Matrix.multiplyMM(viewModel, 0, view, 0, model, 0)
             Matrix.multiplyMM(mvp, 0, projection, 0, viewModel, 0)
             GLES20.glUniformMatrix4fv(matrixLoc, 1, false, mvp, 0)
-            val color = marker.argb
+            val color = HeatmapPalette.color(mode, unit, point.sample.value)
             GLES20.glUniform4f(colorLoc, ((color shr 16) and 255).toFloat() / 255f,
-                ((color shr 8) and 255).toFloat() / 255f, (color and 255).toFloat() / 255f, 1f)
+                ((color shr 8) and 255).toFloat() / 255f, (color and 255).toFloat() / 255f, alpha)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, sphere.capacity() / 3)
         }
         GLES20.glDisableVertexAttribArray(position)
+        GLES20.glDepthMask(true)
+        GLES20.glDisable(GLES20.GL_BLEND)
     }
 
     private fun createProgram(vertex: String, fragment: String): Int {
@@ -444,7 +609,37 @@ private class ArRenderer(
     }
 
     companion object {
-        private const val MAX_MARKERS = 120
+        private const val MAX_MARKERS = SpatialHeatmap.MAX_SAMPLES
+        private const val HEAT_STRIDE = 9
+        private val BILLBOARD_CORNERS = floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, -1f, 1f, 1f, -1f, 1f, 1f)
+        // Each radial splat is centered on an actual 3D world coordinate,
+        // with a metric-scale, camera-facing footprint. No screen-space map illusion.
+        private const val HEAT_VERTEX = """
+attribute vec3 a_Center;
+attribute vec2 a_Corner;
+attribute vec4 a_Color;
+uniform mat4 u_View;
+uniform mat4 u_Projection;
+uniform float u_Radius;
+varying mediump vec2 v_Corner;
+varying mediump vec4 v_Color;
+void main() {
+    vec4 center = u_View * vec4(a_Center, 1.0);
+    center.xy += a_Corner * u_Radius;
+    gl_Position = u_Projection * center;
+    v_Corner = a_Corner;
+    v_Color = a_Color;
+}"""
+        private const val HEAT_FRAGMENT = """
+precision mediump float;
+varying mediump vec2 v_Corner;
+varying mediump vec4 v_Color;
+void main() {
+    float distanceFromCenter = length(v_Corner);
+    if (distanceFromCenter >= 1.0) discard;
+    float falloff = 1.0 - smoothstep(0.0, 1.0, distanceFromCenter);
+    gl_FragColor = vec4(v_Color.rgb, v_Color.a * falloff);
+}"""
         private const val BACKGROUND_VERTEX = """
 attribute vec4 a_Position;
 attribute vec2 a_TexCoord;
