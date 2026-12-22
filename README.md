@@ -1,4 +1,4 @@
-# RoomSense AR v3.3.0 — P0–P5
+# RoomSense AR v3.4.0 — P0–P6
 
 Aplikasi Android native untuk pemetaan spasial suara dan jaringan dengan Kotlin, Jetpack Compose, ARCore, dan OpenGL ES 2.0. Terpisah dari proyek GeoAR.
 
@@ -61,3 +61,11 @@ Lihat `TEST_PLAN.md` untuk verifikasi perangkat dan build selanjutnya.
 - Garis hanya menghubungkan indeks berurutan dengan jarak 3D maksimal 1,1 m; tidak menyimpulkan jalur kontinu melintasi celah. Tampilkan maksimal 1.500 titik secara eksplisit bila sesi panjang; titik awal/akhir, terpilih dan ekstrem dipertahankan. Data asli dan ekspor tetap lengkap.
 - Tinjauan ini bukan floor plan, GPS, peta ruangan hasil rekonstruksi, atau pemulihan anchor ke dunia fisik. Tidak ada interpolasi baru.
 - Status tracking AR lebih jelas dalam bahasa Indonesia, dengan panduan pencahayaan, gerakan, tekstur permukaan, dukungan ARCore, serta percobaan ulang kamera setelah scan dihentikan. Pengaturan tema turut menyesuaikan ikon system bar.
+
+## v3.4.0 — P6 Portable Session Backup & Restore
+
+- Pada **Riwayat sesi → Backup & pemulihan**, pilih **Backup semua sesi** untuk membuat file JSON melalui pemilih dokumen Android. Pilih lokasi di luar penyimpanan privat aplikasi (misalnya folder Documents atau penyimpanan yang pengguna pilih).
+- **Impor JSON** menerima JSON satu sesi keluaran RoomSense v3 sebelumnya dan JSON backup beberapa sesi skema v1. Tidak memerlukan izin penyimpanan luas, kamera, mikrofon, atau koneksi jaringan; provider dokumen yang dipilih pengguna mungkin memerlukan koneksinya sendiri.
+- Impor hanya ketika tidak ada scan; data disaring dan divalidasi sebelum disimpan secara atomik. Semua sesi baru dari file valid digabung tanpa menghapus riwayat sebelumnya. ID sama dan data sama = duplikat dilewati; ID sama dan data berbeda = konflik dilewati. Sesi impor tidak menjadi sesi AR aktif atau mengembalikan anchor fisik.
+- Pemulihan dibatasi file UTF-8 ≤16 MiB, maksimal 1.000 sesi dan 30.000 sampel per file. Backup yang terlalu besar gagal dengan pesan yang jelas; ekspor JSON sesi secara terpisah (batas impor per file tetap berlaku). CSV hanya untuk analisis, tidak dapat diimpor. Tidak ada pemulihan otomatis dari aplikasi yang sudah di-uninstall.
+- Sebelum mengganti APK Debug dengan sertifikat berbeda: dari versi lama ≥3.4.0 buat backup semua sesi, atau dari versi 3.3.0 dan sebelumnya simpan JSON setiap sesi. Pastikan file ada di luar direktori privat aplikasi sebelum uninstall; setelah instalasi versi baru, impor JSON tersebut dari riwayat. Pengujian SAF dan migrasi perangkat fisik tetap diperlukan.

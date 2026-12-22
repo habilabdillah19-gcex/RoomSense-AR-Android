@@ -81,7 +81,7 @@ object ExportCodec {
         })
     }
 
-    private fun readSession(o: JSONObject): ScanSession {
+    internal fun readSession(o: JSONObject): ScanSession {
         val id = o.getString("session_id")
         val mode = ScanMode.valueOf(o.getString("mode"))
         val samples = o.getJSONArray("samples")

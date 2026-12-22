@@ -118,6 +118,7 @@ fun RoomSenseScreen(
     val activeId by model.activeId.collectAsStateWithLifecycle()
     val ready by model.ready.collectAsStateWithLifecycle()
     val storageError by model.storageError.collectAsStateWithLifecycle()
+    val transfer by model.transferUi.collectAsStateWithLifecycle()
     val ar by model.arStatus.collectAsStateWithLifecycle()
     val clearTrigger by model.clearTrigger.collectAsStateWithLifecycle()
     val soundReading by model.soundReading.collectAsStateWithLifecycle()
@@ -182,6 +183,13 @@ fun RoomSenseScreen(
     }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         notice = if (granted) "Izin mikrofon diberikan. Mulai scan setelah AR siap." else "Izin mikrofon diperlukan untuk mode suara."
+    }
+
+    val importDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(model::importFrom)
+    }
+    val backupDocument = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        uri?.let(model::backupTo)
     }
 
     DisposableEffect(activity, model) {
@@ -434,7 +442,7 @@ fun RoomSenseScreen(
                         style = MaterialTheme.typography.labelSmall, color = muted)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Button(onClick = { if (scanning) model.stopScan() else startScan() },
-                            enabled = scanning || ready && storageError == null,
+                            enabled = scanning || ready && storageError == null && !transfer.busy,
                             modifier = Modifier.weight(1f).heightIn(min = 50.dp)) {
                             Icon(if (scanning) Icons.Default.Stop else Icons.Default.PlayArrow, null)
                             Spacer(Modifier.width(6.dp))
@@ -594,11 +602,26 @@ fun RoomSenseScreen(
                             OutlinedButton(onClick = { export(selectedSession, true) },
                                 enabled = selectedSession.samples.isNotEmpty() && selectedSession.endedAt != null && !exporting) { Text("JSON") }
                             IconButton(onClick = { deleteId = selectedSession.id },
-                                enabled = selectedSession.endedAt != null) { Icon(Icons.Default.Delete, "Hapus sesi") }
+                                enabled = selectedSession.endedAt != null && !transfer.busy) { Icon(Icons.Default.Delete, "Hapus sesi") }
                         }
                     }
                 } else {
-                    Column {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SessionTransferPanel(
+                            sessionCount = sessions.size,
+                            pointCount = sessions.sumOf { it.samples.size.toLong() },
+                            state = transfer,
+                            canImport = ready && !scanning && storageError == null && !exporting,
+                            canBackup = ready && !scanning && sessions.isNotEmpty() && !exporting,
+                            onBackup = {
+                                model.clearTransferMessage()
+                                backupDocument.launch("RoomSense-backup-${Instant.now().toString().take(10)}.json")
+                            },
+                            onImport = {
+                                model.clearTransferMessage()
+                                importDocument.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                            }
+                        )
                         Box {
                             TextButton(onClick = { filterMenu = true }) { Text(filter?.label ?: "Semua mode"); Icon(Icons.Default.ArrowDropDown, null) }
                             DropdownMenu(filterMenu, onDismissRequest = { filterMenu = false }) {
@@ -618,7 +641,7 @@ fun RoomSenseScreen(
                                     it.startedAt.contains(query.trim(), ignoreCase = true))
                         }
                         if (filtered.isEmpty()) Text("Belum ada sesi untuk ditampilkan.")
-                        LazyColumn(Modifier.heightIn(max = 330.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LazyColumn(Modifier.heightIn(max = 260.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(filtered, key = { it.id }) { session ->
                                 OutlinedCard(onClick = { selectedId = session.id }, modifier = Modifier.fillMaxWidth()) {
                                     Column(Modifier.padding(12.dp)) {
@@ -649,7 +672,7 @@ fun RoomSenseScreen(
     deleteId?.let { id ->
         AlertDialog(onDismissRequest = { deleteId = null }, title = { Text("Hapus sesi ini?") },
             text = { Text("Seluruh sampel sesi ini akan dihapus dari riwayat di perangkat. File yang sebelumnya dibagikan tidak dihapus.") },
-            confirmButton = { TextButton(onClick = { model.deleteSession(id); deleteId = null; selectedId = null }) { Text("Hapus") } },
+            confirmButton = { TextButton(onClick = { model.deleteSession(id); deleteId = null; selectedId = null }, enabled = !transfer.busy) { Text("Hapus") } },
             dismissButton = { TextButton(onClick = { deleteId = null }) { Text("Batal") } })
     }
 }

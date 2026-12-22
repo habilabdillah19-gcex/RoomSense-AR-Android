@@ -48,3 +48,13 @@
 - [ ] Zoom/pan/reset, pilih titik sebelumnya/berikutnya dan ekstrem. Uji layar pendek, orientasi, tema terang/gelap, aksesibilitas tanpa sentuhan pada peta.
 - [ ] Tutup aplikasi, buka lagi, tolak izin kamera: riwayat dan tinjauan tetap bisa dibuka. Coba sesi panjang >1.500 titik; pilih titik yang sebelumnya tidak divisualisasikan melalui navigasi.
 - [ ] Uji tracking gagal (cahaya redup, ponsel digerakkan terlalu cepat, dinding polos) dan percobaan ulang AR ketika scan berhenti; tidak ada sampel baru ketika tracking hilang.
+
+## P6 — v3.4.0
+- [ ] Unit test single export/backup round-trip, deduplikasi yang mengabaikan waktu monotonik, konflik, versi/koordinat/timestamp/unit/ID/index/UTF-8 tidak valid, batas ukuran dan kedalaman JSON.
+- [ ] Buat dua sesi lengkap; backup semua ke Documents. Verifikasi file JSON dan titik.
+- [ ] Impor backup yang sama: 0 ditambahkan, 2 duplikat. Ubah nilai pada salinan dengan ID sama: konflik terdeteksi, data lama tidak berubah.
+- [ ] Impor JSON satu sesi dari v3.3.0, lalu buka Tinjauan spasial dan ekspor ulang; bandingkan jumlah dan XYZ/nilai.
+- [ ] Uji file rusak, file terlalu besar, pembatalan picker, provider gagal/tidak tersedia, disk penuh; jangan menambah atau menimpa sesi setelah kegagalan.
+- [ ] Uji pergantian orientasi selama backup/impor. Import hanya selesai setelah penyimpanan atomik berhasil; relaunch dan periksa riwayat.
+- [ ] Uji migration antar-APK Debug: ekspor/backup di lokasi luar aplikasi, uninstall, instal v3.4.0, impor hasil backup, periksa seluruh data; jangan uninstall sebelum file terverifikasi.
+- [ ] Mode riwayat dan pemulihan tetap dapat digunakan tanpa izin kamera atau mikrofon; tidak ada izin baru.
