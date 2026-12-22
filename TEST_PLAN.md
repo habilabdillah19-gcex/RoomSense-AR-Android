@@ -41,3 +41,10 @@
 - [ ] Layar kecil/landscape: HUD atas dapat digulir, tombol stop tetap terlihat.
 - [ ] Cari riwayat melalui nama/tanggal, kombinasikan filter mode; verifikasi statistik menggunakan titik valid sesi tersebut.
 - [ ] Pose stabil: IDW tidak dihitung berulang; pergeseran anchor >3 cm, anchor hilang, sesi baru, dan clear marker memperbarui field. Uji rotasi/konteks EGL baru.
+
+## P5 — v3.3.0
+- [ ] Unit test proyeksi, aspek skala, posisi kosong/sama, filter, hit test, batas renderer, gap jalur, ekstrem dan panduan AR.
+- [ ] Selesaikan scan 3+ titik, buka Tinjauan spasial, ganti atas/samping, sentuh titik dan cocokkan XYZ/angka dengan ekspor CSV.
+- [ ] Zoom/pan/reset, pilih titik sebelumnya/berikutnya dan ekstrem. Uji layar pendek, orientasi, tema terang/gelap, aksesibilitas tanpa sentuhan pada peta.
+- [ ] Tutup aplikasi, buka lagi, tolak izin kamera: riwayat dan tinjauan tetap bisa dibuka. Coba sesi panjang >1.500 titik; pilih titik yang sebelumnya tidak divisualisasikan melalui navigasi.
+- [ ] Uji tracking gagal (cahaya redup, ponsel digerakkan terlalu cepat, dinding polos) dan percobaan ulang AR ketika scan berhenti; tidak ada sampel baru ketika tracking hilang.

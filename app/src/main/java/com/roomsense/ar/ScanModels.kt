@@ -74,7 +74,13 @@ data class ScanSession(
     val samples: List<RoomSample> = emptyList()
 )
 
-data class ArStatus(val message: String, val frameId: String? = null, val tracking: Boolean = false)
+data class ArStatus(
+    val message: String,
+    val frameId: String? = null,
+    val tracking: Boolean = false,
+    val guidance: String? = null,
+    val canRetry: Boolean = false
+)
 data class ScanRequest(val sessionId: String, val mode: ScanMode, val startedElapsedMs: Long, val reading: SensorReading)
 
 object MeasurementMath {

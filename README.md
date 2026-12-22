@@ -1,4 +1,4 @@
-# RoomSense AR v3.2.0 — P0–P4
+# RoomSense AR v3.3.0 — P0–P5
 
 Aplikasi Android native untuk pemetaan spasial suara dan jaringan dengan Kotlin, Jetpack Compose, ARCore, dan OpenGL ES 2.0. Terpisah dari proyek GeoAR.
 
@@ -53,3 +53,11 @@ Lihat `TEST_PLAN.md` untuk verifikasi perangkat dan build selanjutnya.
 - Riwayat: cari nama/tanggal, filter mode, waktu lokal untuk tampilan (UTC tetap disimpan/diekspor). Detail sesi menampilkan min/rata-rata aritmetika/maks per unit, hanya sampel valid; nilai dB bukan rata-rata energi/Leq.
 - Renderer menyimpan binding GLSL per konteks dan menghitung ulang field IDW bila input berubah (perpindahan pose sumber di atas 3 cm atau data berubah), tetap membatasi frekuensi 500 ms.
 - Tidak mengubah format ekspor, sensor, izin, batas anchor, atau prosedur release signing. Validasi perangkat fisik ARCore masih diperlukan sebelum distribusi produksi.
+
+## v3.3.0 — P5 Spatial Session Review
+- Buka **Tinjauan spasial** dari sesi selesai atau riwayat. Tidak membutuhkan pelacakan AR aktif; memakai sampel asli yang sudah tersimpan.
+- Proyeksi atas X/Z dan samping X/Y (satuan meter, sumbu positif ditandai); grid mempertahankan rasio kedua sumbu. Sentuh titik, geser peta, zoom 1–4×, reset, atau navigasikan semua sampel lewat tombol Sebelumnya/Berikutnya.
+- Warna konsisten dengan legenda heatmap; pilih titik ekstrem sesuai mode. Detail nilai, indeks, tiga koordinat dan waktu UTC. Unit berbeda tidak dicampur.
+- Garis hanya menghubungkan indeks berurutan dengan jarak 3D maksimal 1,1 m; tidak menyimpulkan jalur kontinu melintasi celah. Tampilkan maksimal 1.500 titik secara eksplisit bila sesi panjang; titik awal/akhir, terpilih dan ekstrem dipertahankan. Data asli dan ekspor tetap lengkap.
+- Tinjauan ini bukan floor plan, GPS, peta ruangan hasil rekonstruksi, atau pemulihan anchor ke dunia fisik. Tidak ada interpolasi baru.
+- Status tracking AR lebih jelas dalam bahasa Indonesia, dengan panduan pencahayaan, gerakan, tekstur permukaan, dukungan ARCore, serta percobaan ulang kamera setelah scan dihentikan. Pengaturan tema turut menyesuaikan ikon system bar.

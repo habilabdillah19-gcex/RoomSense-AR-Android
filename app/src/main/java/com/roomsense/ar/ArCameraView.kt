@@ -121,7 +121,8 @@ private class ArSessionController(
                 when (ArCoreApk.getInstance().requestInstall(activity, !installRequested)) {
                     ArCoreApk.InstallStatus.INSTALL_REQUESTED -> {
                         installRequested = true
-                        renderer.report(ArStatus("Instal Google Play Services for AR"))
+                        renderer.report(ArStatus("Instal Google Play Services for AR",
+                            guidance = "Selesaikan instalasi layanan AR, lalu kembali ke RoomSense.", canRetry = true))
                         return
                     }
                     ArCoreApk.InstallStatus.INSTALLED -> Unit
@@ -147,7 +148,7 @@ private class ArSessionController(
             renderer.detachSession()
             runCatching { session?.close() }
             session = null
-            renderer.report(ArStatus("AR tidak tersedia: ${e.javaClass.simpleName}"))
+            renderer.report(arSetupFailure(e.javaClass.simpleName))
         }
     }
 
@@ -301,7 +302,7 @@ private class ArRenderer(
             heatProgram = createProgram(HEAT_VERTEX, HEAT_FRAGMENT)
         } catch (e: Exception) {
             glError = true
-            report(ArStatus("OpenGL gagal: ${e.message}", frameId))
+            report(ArStatus("Renderer AR tidak tersedia", frameId, guidance = "Coba ulang kamera. Jika masalah berlanjut, riwayat tetap dapat dibuka.", canRetry = true))
         }
     }
 
@@ -339,10 +340,8 @@ private class ArRenderer(
             if (frame.timestamp != 0L) drawBackground(frame)
             val camera = frame.camera
             val tracking = camera.trackingState == TrackingState.TRACKING
-            report(ArStatus(
-                if (tracking) "AR tracking aktif · koordinat lokal" else "Tracking: ${camera.trackingFailureReason.name}",
-                id, tracking
-            ))
+            report(if (tracking) ArStatus("AR tracking aktif · koordinat lokal", id, true)
+                else trackingStatus(camera.trackingFailureReason.name, id))
             if (!tracking || frame.timestamp == 0L) {
                 if (lastTrackedIds.isNotEmpty()) {
                     invalidateField()
@@ -354,7 +353,7 @@ private class ArRenderer(
             pending.scan?.let { scan -> recordIfReady(current, camera, scan, id) }
             drawVisualization(camera, pending.visualization)
         } catch (e: Exception) {
-            report(ArStatus("AR terganggu: ${e.javaClass.simpleName}", id))
+            report(ArStatus("AR terganggu", id, guidance = "Coba ulang kamera setelah mengakhiri scan; ekspor sesi tetap tersedia.", canRetry = true))
         }
     }
 

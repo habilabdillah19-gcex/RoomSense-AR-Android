@@ -45,6 +45,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -70,6 +71,12 @@ class MainActivity : ComponentActivity() {
                 "LIGHT" -> false
                 "DARK" -> true
                 else -> isSystemInDarkTheme()
+            }
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
             }
             MaterialTheme(colorScheme = if (dark) darkColorScheme(
                 primary = Color(0xFF9BE0D2), onPrimary = Color(0xFF00382E),
@@ -126,6 +133,8 @@ fun RoomSenseScreen(
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var historyOpen by rememberSaveable { mutableStateOf(false) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var reviewId by rememberSaveable { mutableStateOf<String?>(null) }
+    var cameraAttempt by rememberSaveable { mutableIntStateOf(0) }
     var deleteId by rememberSaveable { mutableStateOf<String?>(null) }
     var exporting by remember { mutableStateOf(false) }
     var modeMenu by remember { mutableStateOf(false) }
@@ -243,11 +252,13 @@ fun RoomSenseScreen(
 
     Box(Modifier.fillMaxSize().background(scheme.background)) {
         if (hasCamera) {
+            key(cameraAttempt) {
             ArCameraView(activity = activity,
                 request = activeSession?.let { ScanRequest(it.id, it.mode, it.startedElapsedMs, reading) },
                 clearTrigger = clearTrigger, visualization = visualization,
                 onVisualizationChanged = { heatStats = it }, onSampleRecorded = model::record,
                 onTrackingStatus = model::updateArStatus, modifier = Modifier.fillMaxSize())
+            }
         }
 
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(14.dp),
@@ -365,6 +376,18 @@ fun RoomSenseScreen(
                     }
                 }
             }
+            if (hasCamera && !ar.tracking && ar.guidance != null && !focus) {
+                Surface(color = panel, contentColor = scheme.onSurface, shape = RoundedCornerShape(12.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(ar.guidance.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                        if (ar.canRetry && !scanning) TextButton(onClick = {
+                            heatStats = HeatmapStats()
+                            model.updateArStatus(ArStatus("Menyiapkan ulang kamera…"))
+                            cameraAttempt++
+                        }) { Text("Coba ulang kamera") }
+                    }
+                }
+            }
             storageError?.let {
                 Surface(color = scheme.errorContainer, contentColor = scheme.onErrorContainer, shape = RoundedCornerShape(12.dp)) {
                     Column(Modifier.fillMaxWidth().padding(10.dp)) {
@@ -393,6 +416,8 @@ fun RoomSenseScreen(
                             }
                         }
                         if (!scanning && lastSession.samples.isNotEmpty()) {
+                            OutlinedButton(onClick = { selectedId = lastSession.id; historyOpen = true; reviewId = lastSession.id },
+                                modifier = Modifier.fillMaxWidth()) { Text("Tinjauan spasial") }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = { export(lastSession, false) }, enabled = !exporting, modifier = Modifier.weight(1f)) {
                                     Icon(Icons.Default.Download, null, Modifier.size(18.dp))
@@ -527,7 +552,7 @@ fun RoomSenseScreen(
         )
     }
 
-    if (historyOpen) {
+    if (historyOpen && reviewId == null) {
         val selectedSession = sessions.firstOrNull { it.id == selectedId }
         var filter by remember { mutableStateOf<ScanMode?>(null) }
         var filterMenu by remember { mutableStateOf(false) }
@@ -536,7 +561,7 @@ fun RoomSenseScreen(
             title = { Text(selectedSession?.name ?: "Riwayat sesi") },
             text = {
                 if (selectedSession != null) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("${selectedSession.mode.label} · ${selectedSession.samples.size} titik")
                         Text("Mulai: ${localDate(selectedSession.startedAt)}", style = MaterialTheme.typography.bodySmall)
                         Text("Selesai: ${selectedSession.endedAt?.let(::localDate) ?: "Berjalan"}", style = MaterialTheme.typography.bodySmall)
@@ -555,6 +580,9 @@ fun RoomSenseScreen(
                         }
                         if (summaries.isEmpty()) Text("Belum ada pembacaan valid.", style = MaterialTheme.typography.bodySmall)
                         Text("Koordinat lokal ARCore (meter). Frame: ${selectedSession.frameId.take(8)}", style = MaterialTheme.typography.bodySmall)
+                        Button(onClick = { reviewId = selectedSession.id },
+                            enabled = selectedSession.endedAt != null && selectedSession.samples.isNotEmpty() && !scanning,
+                            modifier = Modifier.fillMaxWidth()) { Text("Tinjauan spasial") }
                         LazyColumn(Modifier.heightIn(max = 210.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             items(selectedSession.samples.asReversed(), key = { it.id }) { s ->
                                 Text("#${s.index} · ${s.reading.displayText()}", style = MaterialTheme.typography.bodySmall)
@@ -609,6 +637,13 @@ fun RoomSenseScreen(
                 Text(if (selectedId != null) "Kembali" else "Tutup")
             } }
         )
+    }
+
+    val reviewSession = sessions.firstOrNull { it.id == reviewId && it.endedAt != null }
+    if (reviewSession != null && !scanning) {
+        SpatialReviewDialog(reviewSession, onDismiss = { reviewId = null })
+    } else if (reviewId != null && ready) {
+        LaunchedEffect(reviewId) { reviewId = null }
     }
 
     deleteId?.let { id ->
