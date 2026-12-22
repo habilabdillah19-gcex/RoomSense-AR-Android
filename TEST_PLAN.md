@@ -33,3 +33,11 @@
 - [ ] Kehilangan tracking, clear marker, dan scan baru harus membuang field lama; setelah stop, heatmap sesi terakhir dapat dilihat selama frame AR masih aktif.
 - [ ] Ekspor CSV/JSON: nomor dan jumlah data sesuai sampel nyata, sel interpolasi tidak tercampur.
 - [ ] Uji scan panjang dan FPS/termal; anchor dan sel estimasi tidak melampaui 120 dan 480.
+
+## P4 — v3.2.0
+- [ ] Tiga unit test statistik: nilai negatif, pemisahan unit dan invalid, sesi kosong.
+- [ ] Tema Sistem/Terang/Gelap tetap konsisten setelah restart, dengan kontras panel dan dialog.
+- [ ] Toggle fokus selama scan tanpa menghentikannya; keluar fokus memulihkan kontrol lengkap.
+- [ ] Layar kecil/landscape: HUD atas dapat digulir, tombol stop tetap terlihat.
+- [ ] Cari riwayat melalui nama/tanggal, kombinasikan filter mode; verifikasi statistik menggunakan titik valid sesi tersebut.
+- [ ] Pose stabil: IDW tidak dihitung berulang; pergeseran anchor >3 cm, anchor hilang, sesi baru, dan clear marker memperbarui field. Uji rotasi/konteks EGL baru.

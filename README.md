@@ -1,4 +1,4 @@
-# RoomSense AR v3.1.0 — P0–P3
+# RoomSense AR v3.2.0 — P0–P4
 
 Aplikasi Android native untuk pemetaan spasial suara dan jaringan dengan Kotlin, Jetpack Compose, ARCore, dan OpenGL ES 2.0. Terpisah dari proyek GeoAR.
 
@@ -46,3 +46,10 @@ Lihat `TEST_PLAN.md` untuk verifikasi perangkat dan build selanjutnya.
 - Ekspor masih hanya berisi sampel nyata. Tidak ada rekonstruksi ruangan, pemetaan dinding, occlusion benda nyata, model akustik/RF, atau persistensi anchor lintas proses. IDW dB merupakan interpolasi numerik, bukan prediksi energi/propagasi. Warna memakai skala visual tetap, bukan ambang keselamatan.
 - APK v3.1.0 memerlukan pengujian perangkat fisik; v3.0.3 sebelumnya lulus compile, unit test, lint dan build debug pada GitHub Actions #3.
 - Debug APK dari runner yang berbeda dapat memiliki sertifikat debug berbeda. Ekspor sesi dahulu jika Android meminta uninstall versi sebelumnya. Tidak ada perubahan material release signing.
+
+## v3.2.0 — P4 UX, laporan, dan performa
+- Tema Sistem/Terang/Gelap pada pengaturan sesi, disimpan lokal. Panel HUD adaptif pada kamera; mode fokus menyisakan ringkasan dan tombol mulai/akhiri scan.
+- HUD atas dapat digulir pada layar pendek. Riwayat dan pengaturan tetap dapat dibuka setelah keluar dari mode fokus.
+- Riwayat: cari nama/tanggal, filter mode, waktu lokal untuk tampilan (UTC tetap disimpan/diekspor). Detail sesi menampilkan min/rata-rata aritmetika/maks per unit, hanya sampel valid; nilai dB bukan rata-rata energi/Leq.
+- Renderer menyimpan binding GLSL per konteks dan menghitung ulang field IDW bila input berubah (perpindahan pose sumber di atas 3 cm atau data berubah), tetap membatasi frekuensi 500 ms.
+- Tidak mengubah format ekspor, sensor, izin, batas anchor, atau prosedur release signing. Validasi perangkat fisik ARCore masih diperlukan sebelum distribusi produksi.

@@ -197,6 +197,13 @@ private class ArRenderer(
     private var backgroundProgram = 0
     private var sphereProgram = 0
     private var heatProgram = 0
+    // Program bindings belong to the current EGL context. Resolve them once per context.
+    private val attribLocations = HashMap<Pair<Int, String>, Int>()
+    private val uniformLocations = HashMap<Pair<Int, String>, Int>()
+    private fun attrib(program: Int, name: String): Int =
+        attribLocations.getOrPut(program to name) { GLES20.glGetAttribLocation(program, name) }
+    private fun uniform(program: Int, name: String): Int =
+        uniformLocations.getOrPut(program to name) { GLES20.glGetUniformLocation(program, name) }
     // The worker receives immutable numeric snapshots, never ARCore Anchor references.
     private val fieldWorker = Executors.newSingleThreadExecutor()
     private val fieldInFlight = AtomicBoolean(false)
@@ -205,6 +212,7 @@ private class ArRenderer(
     private var fieldCells: List<HeatCell> = emptyList()
     private var lastTrackedIds: List<Int> = emptyList()
     private var nextFieldMs = 0L
+    private var lastFieldInput: List<SpatialValue> = emptyList()
     private var lastStats: HeatmapStats? = null
     private val heatVertices: FloatBuffer = ByteBuffer.allocateDirect(
         (SpatialHeatmap.MAX_SAMPLES + SpatialHeatmap.MAX_CELLS) * 6 * HEAT_STRIDE * 4
@@ -285,6 +293,8 @@ private class ArRenderer(
         boundTexture = false
         geometryDirty = true
         glError = false
+        attribLocations.clear()
+        uniformLocations.clear()
         try {
             backgroundProgram = createProgram(BACKGROUND_VERTEX, BACKGROUND_FRAGMENT)
             sphereProgram = createProgram(SPHERE_VERTEX, SPHERE_FRAGMENT)
@@ -398,8 +408,8 @@ private class ArRenderer(
         GLES20.glDisable(GLES20.GL_DEPTH_TEST)
         GLES20.glDepthMask(false)
         GLES20.glUseProgram(backgroundProgram)
-        val position = GLES20.glGetAttribLocation(backgroundProgram, "a_Position")
-        val texCoord = GLES20.glGetAttribLocation(backgroundProgram, "a_TexCoord")
+        val position = attrib(backgroundProgram, "a_Position")
+        val texCoord = attrib(backgroundProgram, "a_TexCoord")
         quad.position(0)
         uv.position(0)
         GLES20.glEnableVertexAttribArray(position)
@@ -408,7 +418,7 @@ private class ArRenderer(
         GLES20.glVertexAttribPointer(texCoord, 2, GLES20.GL_FLOAT, false, 0, uv)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texture)
-        GLES20.glUniform1i(GLES20.glGetUniformLocation(backgroundProgram, "sTexture"), 0)
+        GLES20.glUniform1i(uniform(backgroundProgram, "sTexture"), 0)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(position)
         GLES20.glDisableVertexAttribArray(texCoord)
@@ -421,6 +431,7 @@ private class ArRenderer(
         fieldCells = emptyList()
         completedField.set(null)
         nextFieldMs = 0L
+        lastFieldInput = emptyList()
     }
 
     private fun reportVisualization(stats: HeatmapStats) {
@@ -459,7 +470,13 @@ private class ArRenderer(
                 if (it.generation == fieldGeneration) fieldCells = it.cells
             }
             val now = SystemClock.elapsedRealtime()
-            if (now >= nextFieldMs && values.size >= 2 && fieldInFlight.compareAndSet(false, true)) {
+            val changed = values.size != lastFieldInput.size || values.indices.any { i ->
+                val previous = lastFieldInput[i]
+                values[i].index != previous.index || values[i].value != previous.value ||
+                    values[i].position.distanceSquared(previous.position) > .0009f
+            }
+            if (changed && now >= nextFieldMs && values.size >= 2 && fieldInFlight.compareAndSet(false, true)) {
+                lastFieldInput = values
                 val gen = fieldGeneration
                 nextFieldMs = now + 500L
                 fieldWorker.execute {
@@ -515,12 +532,12 @@ private class ArRenderer(
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         GLES20.glDepthMask(false)
         GLES20.glUseProgram(heatProgram)
-        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(heatProgram, "u_View"), 1, false, view, 0)
-        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(heatProgram, "u_Projection"), 1, false, projection, 0)
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(heatProgram, "u_Radius"), .14f + options.safeRadius * 1.2f)
-        val center = GLES20.glGetAttribLocation(heatProgram, "a_Center")
-        val corner = GLES20.glGetAttribLocation(heatProgram, "a_Corner")
-        val color = GLES20.glGetAttribLocation(heatProgram, "a_Color")
+        GLES20.glUniformMatrix4fv(uniform(heatProgram, "u_View"), 1, false, view, 0)
+        GLES20.glUniformMatrix4fv(uniform(heatProgram, "u_Projection"), 1, false, projection, 0)
+        GLES20.glUniform1f(uniform(heatProgram, "u_Radius"), .14f + options.safeRadius * 1.2f)
+        val center = attrib(heatProgram, "a_Center")
+        val corner = attrib(heatProgram, "a_Corner")
+        val color = attrib(heatProgram, "a_Color")
         for (attribute in intArrayOf(center, corner, color)) GLES20.glEnableVertexAttribArray(attribute)
         val stride = HEAT_STRIDE * 4
         heatVertices.position(0)
@@ -545,9 +562,9 @@ private class ArRenderer(
             GLES20.glDepthMask(false)
         }
         GLES20.glUseProgram(sphereProgram)
-        val position = GLES20.glGetAttribLocation(sphereProgram, "a_Position")
-        val matrixLoc = GLES20.glGetUniformLocation(sphereProgram, "u_Mvp")
-        val colorLoc = GLES20.glGetUniformLocation(sphereProgram, "u_Color")
+        val position = attrib(sphereProgram, "a_Position")
+        val matrixLoc = uniform(sphereProgram, "u_Mvp")
+        val colorLoc = uniform(sphereProgram, "u_Color")
         sphere.position(0)
         GLES20.glEnableVertexAttribArray(position)
         GLES20.glVertexAttribPointer(position, 3, GLES20.GL_FLOAT, false, 0, sphere)

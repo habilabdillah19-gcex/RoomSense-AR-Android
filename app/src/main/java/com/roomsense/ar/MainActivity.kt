@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -24,6 +25,8 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -52,17 +55,35 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(
-                primary = Color(0xFFB5A4FF), background = Color(0xFF0B1321),
-                surface = Color(0xFF182334), onSurface = Color(0xFFF1F5F9)
+            val prefs = remember { getSharedPreferences("roomsense_settings", Context.MODE_PRIVATE) }
+            var theme by rememberSaveable { mutableStateOf(prefs.getString("theme", "SYSTEM") ?: "SYSTEM") }
+            val dark = when (theme) {
+                "LIGHT" -> false
+                "DARK" -> true
+                else -> isSystemInDarkTheme()
+            }
+            MaterialTheme(colorScheme = if (dark) darkColorScheme(
+                primary = Color(0xFF9BE0D2), onPrimary = Color(0xFF00382E),
+                background = Color(0xFF0B1321), surface = Color(0xFF182334),
+                onSurface = Color(0xFFF1F5F9), onSurfaceVariant = Color(0xFFCBD5E1)
+            ) else lightColorScheme(
+                primary = Color(0xFF006B5B), onPrimary = Color.White,
+                background = Color(0xFFF0F6F5), surface = Color(0xFFF9FCFC),
+                onSurface = Color(0xFF132D32), onSurfaceVariant = Color(0xFF40575A)
             )) {
-                RoomSenseScreen(this)
+                RoomSenseScreen(this, theme = theme, onThemeChange = {
+                    theme = it
+                    prefs.edit().putString("theme", it).apply()
+                })
             }
         }
     }
@@ -73,7 +94,16 @@ private fun permitted(context: Context, permission: String) =
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RoomSenseScreen(activity: ComponentActivity, model: RoomSenseViewModel = viewModel()) {
+fun RoomSenseScreen(
+    activity: ComponentActivity,
+    model: RoomSenseViewModel = viewModel(),
+    theme: String = "SYSTEM",
+    onThemeChange: (String) -> Unit = {}
+) {
+    val scheme = MaterialTheme.colorScheme
+    val panel = scheme.surface.copy(alpha = .94f)
+    val muted = scheme.onSurfaceVariant
+    val activeColor = scheme.primary
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("roomsense_settings", Context.MODE_PRIVATE) }
@@ -108,6 +138,8 @@ fun RoomSenseScreen(activity: ComponentActivity, model: RoomSenseViewModel = vie
     var showMeasured by rememberSaveable { mutableStateOf(prefs.getBoolean("visualization_measured", true)) }
     var visualSettingsOpen by rememberSaveable { mutableStateOf(false) }
     var heatStats by remember { mutableStateOf(HeatmapStats()) }
+    var focus by rememberSaveable { mutableStateOf(false) }
+    var themeDraft by rememberSaveable { mutableStateOf(theme) }
     val visualMode = runCatching { VisualizationMode.valueOf(visualizationName) }.getOrDefault(VisualizationMode.HEATMAP)
     val visualization = VisualizationOptions(visualMode, opacity, radiusM, showMeasured)
     LaunchedEffect(visualization) {
@@ -132,7 +164,7 @@ fun RoomSenseScreen(activity: ComponentActivity, model: RoomSenseViewModel = vie
         nowMs - reading.elapsedMs > (if (currentMode == ScanMode.SOUND) 1200 else 2500)) {
         SensorReading(ReadingStatus.UNAVAILABLE, detail = "Menunggu pembacaan terbaru")
     } else reading
-    val lastSession = activeSession ?: sessions.firstOrNull()
+    val lastSession = activeSession ?: sessions.firstOrNull { it.mode == currentMode }
     val latestSample = lastSession?.samples?.lastOrNull()
 
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -209,7 +241,7 @@ fun RoomSenseScreen(activity: ComponentActivity, model: RoomSenseViewModel = vie
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF0B1321))) {
+    Box(Modifier.fillMaxSize().background(scheme.background)) {
         if (hasCamera) {
             ArCameraView(activity = activity,
                 request = activeSession?.let { ScanRequest(it.id, it.mode, it.startedElapsedMs, reading) },
@@ -220,7 +252,9 @@ fun RoomSenseScreen(activity: ComponentActivity, model: RoomSenseViewModel = vie
 
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Surface(color = Color(0xE6172130), shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Surface(color = panel, contentColor = scheme.onSurface, shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -230,14 +264,28 @@ fun RoomSenseScreen(activity: ComponentActivity, model: RoomSenseViewModel = vie
                                 Text(ar.message, style = MaterialTheme.typography.labelSmall, maxLines = 2)
                             }
                         }
+                        IconButton(onClick = { focus = !focus }) {
+                            Icon(if (focus) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                                if (focus) "Tampilkan kontrol lengkap" else "Mode fokus kamera")
+                        }
+                        if (!focus) {
                         IconButton(onClick = { historyOpen = true }) {
                             Icon(Icons.Default.History, "Riwayat sesi")
                         }
                         IconButton(onClick = { settingsOpen = true }, enabled = !scanning) {
                             Icon(Icons.Default.Settings, "Pengaturan scan")
                         }
+                        }
                     }
-                    HorizontalDivider(color = Color.White.copy(alpha = .12f))
+                    if (focus) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (scanning) shownReading.displayText() else currentMode.shortLabel,
+                                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text("${heatStats.measured} titik AR", color = muted, style = MaterialTheme.typography.labelMedium)
+                        }
+                    } else {
+                    HorizontalDivider(color = scheme.outlineVariant)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween) {
                         Box(modifier = Modifier.weight(1f)) {
@@ -257,7 +305,7 @@ fun RoomSenseScreen(activity: ComponentActivity, model: RoomSenseViewModel = vie
                             }
                         }
                         Text(if (scanning) "SCAN AKTIF" else "SIAP SCAN",
-                            color = if (scanning) Color(0xFF34D399) else Color(0xFFCBD5E1),
+                            color = if (scanning) activeColor else muted,
                             style = MaterialTheme.typography.labelMedium)
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -271,7 +319,7 @@ fun RoomSenseScreen(activity: ComponentActivity, model: RoomSenseViewModel = vie
                                 ScanMode.TCP_LOCAL -> "TCP · ${host.ifBlank { "atur target" }}:$port"
                                 ScanMode.WIFI_RSSI -> "RSSI · jaringan Wi-Fi aktif"
                             }
-                            Text(metricDetail, color = Color(0xFFCBD5E1), style = MaterialTheme.typography.bodySmall,
+                            Text(metricDetail, color = muted, style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Column(horizontalAlignment = Alignment.End) {
@@ -281,7 +329,7 @@ fun RoomSenseScreen(activity: ComponentActivity, model: RoomSenseViewModel = vie
                         }
                     }
                     if (scanning && shownReading.detail.isNotBlank()) {
-                        Text(shownReading.detail, color = Color(0xFFCBD5E1), style = MaterialTheme.typography.labelSmall)
+                        Text(shownReading.detail, color = muted, style = MaterialTheme.typography.labelSmall)
                     }
                     Spacer(Modifier.height(5.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -304,6 +352,7 @@ fun RoomSenseScreen(activity: ComponentActivity, model: RoomSenseViewModel = vie
                         ScanMode.WIFI_RSSI -> "dBm"
                     }
                     HeatmapLegend(heatStats, currentMode, defaultUnit, visualMode)
+                    }
                 }
             }
 
@@ -317,7 +366,7 @@ fun RoomSenseScreen(activity: ComponentActivity, model: RoomSenseViewModel = vie
                 }
             }
             storageError?.let {
-                Surface(color = Color(0xFF672A23), shape = RoundedCornerShape(12.dp)) {
+                Surface(color = scheme.errorContainer, contentColor = scheme.onErrorContainer, shape = RoundedCornerShape(12.dp)) {
                     Column(Modifier.fillMaxWidth().padding(10.dp)) {
                         Text(it, style = MaterialTheme.typography.bodySmall)
                         if (ready) TextButton(onClick = model::retrySave) { Text("Coba simpan lagi") }
@@ -325,16 +374,16 @@ fun RoomSenseScreen(activity: ComponentActivity, model: RoomSenseViewModel = vie
                 }
             }
             notice?.let {
-                Surface(color = Color(0xE6172130), shape = RoundedCornerShape(12.dp)) {
+                Surface(color = panel, contentColor = scheme.onSurface, shape = RoundedCornerShape(12.dp)) {
                     Text(it, Modifier.fillMaxWidth().padding(10.dp), style = MaterialTheme.typography.bodySmall)
                 }
             }
 
-            Spacer(Modifier.weight(1f))
+            }
 
-            Surface(color = Color(0xE6172130), shape = RoundedCornerShape(18.dp)) {
+            Surface(color = panel, contentColor = scheme.onSurface, shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (lastSession != null) {
+                    if (lastSession != null && !focus) {
                         Text(lastSession.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         latestSample?.let { sample ->
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -356,8 +405,8 @@ fun RoomSenseScreen(activity: ComponentActivity, model: RoomSenseViewModel = vie
                             }
                         }
                     }
-                    if (scanning) Text("Bergerak perlahan setiap 0,4 m. Lihat kembali jalur yang sudah dipindai.",
-                        style = MaterialTheme.typography.labelSmall, color = Color(0xFFCBD5E1))
+                    if (scanning && !focus) Text("Bergerak perlahan setiap 0,4 m. Lihat kembali jalur yang sudah dipindai.",
+                        style = MaterialTheme.typography.labelSmall, color = muted)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Button(onClick = { if (scanning) model.stopScan() else startScan() },
                             enabled = scanning || ready && storageError == null,
@@ -402,7 +451,7 @@ fun RoomSenseScreen(activity: ComponentActivity, model: RoomSenseViewModel = vie
                     Text("Heatmap menggunakan interpolasi IDW di sekitar jalur pengukuran. Area transparan adalah estimasi; ekspor tetap hanya memuat titik asli.",
                         style = MaterialTheme.typography.bodySmall)
                     Text("Warna bukan ambang keselamatan. Tidak ada occlusion oleh benda nyata atau model propagasi melalui dinding.",
-                        style = MaterialTheme.typography.bodySmall, color = Color(0xFFCBD5E1))
+                        style = MaterialTheme.typography.bodySmall, color = muted)
                     TextButton(onClick = { opacity = .65f; radiusM = .075f; showMeasured = true }) {
                         Text("Reset visualisasi")
                     }
@@ -411,6 +460,7 @@ fun RoomSenseScreen(activity: ComponentActivity, model: RoomSenseViewModel = vie
     }
 
     if (settingsOpen) {
+        LaunchedEffect(Unit) { themeDraft = theme }
         var draftName by remember { mutableStateOf(sessionName) }
         var draftHost by remember { mutableStateOf(host) }
         var draftPort by remember { mutableStateOf(port) }
@@ -422,6 +472,13 @@ fun RoomSenseScreen(activity: ComponentActivity, model: RoomSenseViewModel = vie
         AlertDialog(onDismissRequest = { settingsOpen = false }, title = { Text("Pengaturan sesi") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Tema aplikasi", style = MaterialTheme.typography.titleMedium)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("SYSTEM" to "Sistem", "LIGHT" to "Terang", "DARK" to "Gelap").forEach { (key, title) ->
+                            FilterChip(selected = themeDraft == key, onClick = { themeDraft = key },
+                                label = { Text(title, maxLines = 1) }, modifier = Modifier.weight(1f))
+                        }
+                    }
                     OutlinedTextField(draftName, { draftName = it.take(80) }, label = { Text("Nama sesi (opsional)") }, singleLine = true)
                     if (mode == ScanMode.TCP_LOCAL) {
                         OutlinedTextField(draftHost, { draftHost = it.take(253) }, label = { Text("IP / hostname lokal") }, singleLine = true)
@@ -463,6 +520,7 @@ fun RoomSenseScreen(activity: ComponentActivity, model: RoomSenseViewModel = vie
                 sessionName = draftName; host = draftHost.trim(); port = draftPort; calibrationOffset = offset
                 prefs.edit().putString("local_host", host).putString("local_port", port)
                     .putString("sound_offset", offset?.toString()).apply()
+                onThemeChange(themeDraft)
                 settingsOpen = false
             }) { Text("Simpan") } },
             dismissButton = { TextButton(onClick = { settingsOpen = false }) { Text("Batal") } }
@@ -473,14 +531,29 @@ fun RoomSenseScreen(activity: ComponentActivity, model: RoomSenseViewModel = vie
         val selectedSession = sessions.firstOrNull { it.id == selectedId }
         var filter by remember { mutableStateOf<ScanMode?>(null) }
         var filterMenu by remember { mutableStateOf(false) }
+        var query by rememberSaveable { mutableStateOf("") }
         AlertDialog(onDismissRequest = { historyOpen = false; selectedId = null },
             title = { Text(selectedSession?.name ?: "Riwayat sesi") },
             text = {
                 if (selectedSession != null) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("${selectedSession.mode.label} · ${selectedSession.samples.size} titik")
-                        Text("Mulai: ${selectedSession.startedAt}", style = MaterialTheme.typography.bodySmall)
-                        Text("Selesai: ${selectedSession.endedAt ?: "Berjalan"}", style = MaterialTheme.typography.bodySmall)
+                        Text("Mulai: ${localDate(selectedSession.startedAt)}", style = MaterialTheme.typography.bodySmall)
+                        Text("Selesai: ${selectedSession.endedAt?.let(::localDate) ?: "Berjalan"}", style = MaterialTheme.typography.bodySmall)
+                        val summaries = remember(selectedSession.samples) { SessionSummary.calculate(selectedSession.samples) }
+                        summaries.forEach { summary ->
+                            Surface(color = scheme.surfaceVariant, shape = RoundedCornerShape(12.dp)) {
+                                Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                                    Text("${summary.count} titik terukur · ${summary.unit}", style = MaterialTheme.typography.labelMedium)
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Statistic("Min", summary.minimum)
+                                        Statistic("Rata-rata", summary.mean)
+                                        Statistic("Maks", summary.maximum)
+                                    }
+                                }
+                            }
+                        }
+                        if (summaries.isEmpty()) Text("Belum ada pembacaan valid.", style = MaterialTheme.typography.bodySmall)
                         Text("Koordinat lokal ARCore (meter). Frame: ${selectedSession.frameId.take(8)}", style = MaterialTheme.typography.bodySmall)
                         LazyColumn(Modifier.heightIn(max = 210.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             items(selectedSession.samples.asReversed(), key = { it.id }) { s ->
@@ -507,7 +580,15 @@ fun RoomSenseScreen(activity: ComponentActivity, model: RoomSenseViewModel = vie
                                 }
                             }
                         }
-                        val filtered = sessions.filter { filter == null || it.mode == filter }
+                        OutlinedTextField(query, { query = it.take(100) },
+                            label = { Text("Cari nama atau tanggal sesi") }, singleLine = true,
+                            modifier = Modifier.fillMaxWidth())
+                        val filtered = sessions.filter {
+                            (filter == null || it.mode == filter) &&
+                                (query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) ||
+                                    localDate(it.startedAt).contains(query.trim(), ignoreCase = true) ||
+                                    it.startedAt.contains(query.trim(), ignoreCase = true))
+                        }
                         if (filtered.isEmpty()) Text("Belum ada sesi untuk ditampilkan.")
                         LazyColumn(Modifier.heightIn(max = 330.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(filtered, key = { it.id }) { session ->
@@ -515,7 +596,7 @@ fun RoomSenseScreen(activity: ComponentActivity, model: RoomSenseViewModel = vie
                                     Column(Modifier.padding(12.dp)) {
                                         Text(session.name, fontWeight = FontWeight.SemiBold)
                                         Text("${session.mode.label} • ${session.samples.size} titik", style = MaterialTheme.typography.bodySmall)
-                                        Text(if (session.endedAt == null) "Sedang berjalan" else session.startedAt.take(16).replace('T', ' ') + " UTC",
+                                        Text(if (session.endedAt == null) "Sedang berjalan" else localDate(session.startedAt),
                                             style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
@@ -549,7 +630,7 @@ private fun HeatmapLegend(
     val mode = stats.mode ?: fallbackMode
     val unit = stats.unit.ifBlank { fallbackUnit }
     val scale = HeatmapPalette.scale(mode, unit)
-    val muted = Color(0xFFCBD5E1)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     fun tick(value: Double) = if (value % 1.0 == 0.0) String.format(Locale.US, "%.0f", value)
         else String.format(Locale.US, "%.1f", value)
     Column(Modifier.fillMaxWidth().padding(bottom = 3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -578,10 +659,23 @@ private fun HeatmapLegend(
                 else -> "Latensi tertinggi"
             }
             Text("$label (terukur): ${String.format(Locale.US, "%.1f", v)} ${scale.unit}",
-                style = MaterialTheme.typography.labelSmall, color = Color(HeatmapPalette.color(mode, unit, v)))
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
         }
         if (viewMode == VisualizationMode.HEATMAP && stats.measured < 2) {
             Text("Butuh ≥2 titik berdekatan untuk interpolasi.", style = MaterialTheme.typography.labelSmall, color = muted)
         }
+    }
+}
+
+private fun localDate(iso: String): String = runCatching {
+    DateTimeFormatter.ofPattern("dd MMM yyyy · HH:mm", Locale.getDefault())
+        .withZone(ZoneId.systemDefault()).format(Instant.parse(iso))
+}.getOrDefault(iso)
+
+@Composable
+private fun Statistic(label: String, value: Double) {
+    Column {
+        Text(label, style = MaterialTheme.typography.labelSmall)
+        Text(String.format(Locale.US, "%.1f", value), fontWeight = FontWeight.SemiBold)
     }
 }
