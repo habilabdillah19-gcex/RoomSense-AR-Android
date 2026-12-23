@@ -136,6 +136,7 @@ fun RoomSenseScreen(
     var historyOpen by rememberSaveable { mutableStateOf(false) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var reviewId by rememberSaveable { mutableStateOf<String?>(null) }
+    var compareId by rememberSaveable { mutableStateOf<String?>(null) }
     var cameraAttempt by rememberSaveable { mutableIntStateOf(0) }
     var availabilityAttempt by remember { mutableIntStateOf(0) }
     var availability by remember { mutableStateOf<ArCoreApk.Availability?>(null) }
@@ -204,7 +205,8 @@ fun RoomSenseScreen(
         SensorReading(ReadingStatus.UNAVAILABLE, detail = "Menunggu pembacaan terbaru")
     } else reading
     val lastSession = activeSession ?: sessions.firstOrNull {
-        it.mode == currentMode && (it.coordinateSource == CoordinateSource.ARCORE) == useAr
+        it.mode == currentMode &&
+            it.coordinateSource == (if (useAr) CoordinateSource.ARCORE else CoordinateSource.MANUAL)
     }
     val latestSample = lastSession?.samples?.lastOrNull()
     val manualCanRecord = activeSession?.let { session ->
@@ -630,7 +632,7 @@ fun RoomSenseScreen(
         )
     }
 
-    if (historyOpen && reviewId == null) {
+    if (historyOpen && reviewId == null && compareId == null) {
         val selectedSession = sessions.firstOrNull { it.id == selectedId }
         var filter by remember { mutableStateOf<ScanMode?>(null) }
         var filterMenu by remember { mutableStateOf(false) }
@@ -661,6 +663,9 @@ fun RoomSenseScreen(
                         Button(onClick = { reviewId = selectedSession.id },
                             enabled = selectedSession.endedAt != null && selectedSession.samples.isNotEmpty() && !scanning,
                             modifier = Modifier.fillMaxWidth()) { Text("Tinjauan spasial") }
+                        OutlinedButton(onClick = { compareId = selectedSession.id },
+                            enabled = SessionComparison.candidates(selectedSession, sessions).isNotEmpty() && !scanning,
+                            modifier = Modifier.fillMaxWidth()) { Text("Bandingkan dengan sesi lain") }
                         LazyColumn(Modifier.heightIn(max = 210.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             items(selectedSession.samples.asReversed(), key = { it.id }) { s ->
                                 Text("#${s.index} · ${s.reading.displayText()}", style = MaterialTheme.typography.bodySmall)
@@ -740,6 +745,13 @@ fun RoomSenseScreen(
         LaunchedEffect(reviewId) { reviewId = null }
     }
 
+    val compareSession = sessions.firstOrNull { it.id == compareId && it.endedAt != null }
+    if (compareSession != null && !scanning) {
+        SessionComparisonDialog(compareSession, sessions, onDismiss = { compareId = null })
+    } else if (compareId != null && ready) {
+        LaunchedEffect(compareId) { compareId = null }
+    }
+
     deleteId?.let { id ->
         AlertDialog(onDismissRequest = { deleteId = null }, title = { Text("Hapus sesi ini?") },
             text = { Text("Seluruh sampel sesi ini akan dihapus dari riwayat di perangkat. File yang sebelumnya dibagikan tidak dihapus.") },
@@ -796,7 +808,7 @@ private fun HeatmapLegend(
     }
 }
 
-private fun localDate(iso: String): String = runCatching {
+internal fun localDate(iso: String): String = runCatching {
     DateTimeFormatter.ofPattern("dd MMM yyyy · HH:mm", Locale.getDefault())
         .withZone(ZoneId.systemDefault()).format(Instant.parse(iso))
 }.getOrDefault(iso)

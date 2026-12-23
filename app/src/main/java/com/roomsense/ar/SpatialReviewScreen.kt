@@ -85,7 +85,7 @@ fun SpatialReviewDialog(session: ScanSession, onDismiss: () -> Unit) {
                 HorizontalDivider()
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(if (manual) "Peta titik X/Z manual • posisi input pengguna, bukan hasil tracking atau GPS." else "Jejak sampel lokal ARCore • bukan denah atau GPS.", style = MaterialTheme.typography.bodySmall)
+                    Text(if (manual) "Peta titik X/Z manual • posisi input pengguna, bukan hasil tracking atau GPS." else "Jejak sampel lokal ${if (session.coordinateSource == CoordinateSource.ARKIT) "ARKit" else "ARCore"} • bukan denah atau GPS.", style = MaterialTheme.typography.bodySmall)
                     if (points.isEmpty()) {
                         Text("Tidak ada sampel dengan nilai dan koordinat yang valid.", style = MaterialTheme.typography.bodyMedium)
                     } else {

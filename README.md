@@ -1,3 +1,11 @@
+## v3.6.0 Android dan v1.0.0 iOS — P8 lintas platform
+
+- **Bandingkan sesi** (Android dan iOS): dari detail sesi di riwayat, pilih sesi lain dengan mode dan unit yang sama, misalnya sebelum dan sesudah router dipindah. Menampilkan selisih rata-rata, titik terburuk, serta porsi titik baik/sedang/buruk. Sesi yang lebih lama selalu menjadi "Sebelum".
+- Hanya sebaran nilai yang dibandingkan. Titik asal tiap sesi berbeda, jadi posisi titik tidak dicocokkan. Selisih di bawah 3 dB atau 5 ms ditampilkan sebagai "hampir sama"; ini aturan tampilan, bukan uji statistik.
+- **RoomSense untuk iPhone/iPad** ada di folder [`ios/`](ios/README.md): AR 3D dengan ARKit, Manual 2D, suara, dan latensi TCP. iOS tidak menyediakan RSSI Wi-Fi untuk aplikasi biasa, jadi mode itu hanya dapat dilihat dari sesi yang diimpor.
+- Backup JSON v1 dapat dipindah dua arah antara Android 3.6.0+ dan iOS. Sesi ARKit memakai awalan frame `arkit:` dan `coordinate_system` sendiri; Android sebelum 3.6.0 menolak file yang memuat sesi tersebut.
+- File contoh di `shared/` dibaca oleh unit test kedua aplikasi. Perubahan format wajib memperbarui kedua sisi.
+
 ## v3.5.0 — kompatibilitas perangkat tanpa ARCore
 
 RoomSense memeriksa dukungan ARCore terlebih dahulu (AR Optional). Perangkat yang tidak didukung atau belum terverifikasi, termasuk Xiaomi Pad 7 yang menunjukkan pesan inkompatibilitas Play Services for AR, dapat memilih **Manual 2D** tanpa memasang layanan AR atau memberi izin kamera. AR 3D tetap tersedia hanya pada perangkat yang didukung.
