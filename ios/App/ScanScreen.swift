@@ -201,7 +201,7 @@ struct ScanScreen: View {
                     .frame(maxWidth: .infinity, minHeight: 34)
             }
             .buttonStyle(.borderedProminent)
-            .tint(model.scanning ? .red : .brand)
+            .tint(model.scanning ? Color.red : Color.brand)
             .disabled(!model.scanning && !model.canStart)
         }
     }
@@ -255,7 +255,7 @@ struct ManualPanel: View {
     let session: ScanSession?
     @State private var x = "0"
     @State private var z = "0"
-    @FocusState private var editing: Bool
+    @FocusState private var editing: String?
 
     var body: some View {
         let points = session.map(SpatialReview.eligible) ?? []
@@ -269,12 +269,13 @@ struct ManualPanel: View {
                     field("X (m)", $x)
                     field("Z (m)", $z)
                 }
+                if editing != nil { Button("Selesai mengetik") { editing = nil }.font(.callout) }
                 if position == nil { Text("Masukkan angka hingga ±1.000 m.").font(.caption).foregroundStyle(.red) }
                 TimelineView(.periodic(from: .now, by: 0.5)) { _ in
                     let ok = model.active.map { SampleCapture.canCapture(session: $0, reading: model.reading, nowMs: Monotonic.nowMs) } ?? false
                     Button {
-                        editing = false
-                        position.map(model.recordManual)
+                        editing = nil
+                        if let position { model.recordManual(position) }
                     } label: { Text(ok ? "Simpan titik pengukuran" : "Menunggu pembacaan baru…").frame(maxWidth: .infinity) }
                         .buttonStyle(.bordered)
                         .disabled(position == nil || !ok)
@@ -288,12 +289,6 @@ struct ManualPanel: View {
             Text("Posisi tidak dilacak kamera. Warna adalah nilai sampel asli, bukan estimasi area.")
                 .font(.caption2).foregroundStyle(.secondary)
         }
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Selesai") { editing = false }
-            }
-        }
     }
 
     private func field(_ title: String, _ text: Binding<String>) -> some View {
@@ -301,7 +296,7 @@ struct ManualPanel: View {
             Text(title).font(.caption2).foregroundStyle(.secondary)
             HStack(spacing: 4) {
                 TextField(title, text: text)
-                    .keyboardType(.decimalPad).textFieldStyle(.roundedBorder).focused($editing)
+                    .keyboardType(.decimalPad).textFieldStyle(.roundedBorder).focused($editing, equals: title)
                     .accessibilityIdentifier(title)
                 // The decimal pad has no minus key.
                 Button("±") { text.wrappedValue = Self.negated(text.wrappedValue) }

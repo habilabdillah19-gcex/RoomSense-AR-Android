@@ -35,12 +35,11 @@ final class AppModel: ObservableObject {
     init(store: SessionStore = SessionStore(file: URL.applicationSupportDirectory
         .appending(path: "RoomSense/roomsense_sessions_v1.json"))) {
         self.store = store
-        // ARKit and its delegate run on the main thread; see ARScanController.
-        ar.onPose = { [weak self] p, frame in MainActor.assumeIsolated { self?.recordAR(p, frameId: frame) } }
-        ar.onStatus = { [weak self] s in MainActor.assumeIsolated { self?.arStatus = s } }
-        ar.onStats = { [weak self] s in MainActor.assumeIsolated { self?.setStats(s) } }
+        ar.onPose = { [weak self] p, frame in self?.recordAR(p, frameId: frame) }
+        ar.onStatus = { [weak self] s in self?.arStatus = s }
+        ar.onStats = { [weak self] s in self?.setStats(s) }
         ar.onFrameLost = { [weak self] in
-            MainActor.assumeIsolated { if self?.active?.coordinateSource == .arkit { self?.stopScan() } }
+            if self?.active?.coordinateSource == .arkit { self?.stopScan() }
         }
         interruption = NotificationCenter.default.addObserver(
             forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
@@ -57,7 +56,7 @@ final class AppModel: ObservableObject {
     private func setStats(_ stats: HeatmapStats) { if stats != heatStats { heatStats = stats } }
 
     private func load() async {
-        let store = store
+        let store = self.store
         do {
             sessions = try await Task.detached { try store.load() }.value
             ready = true
@@ -93,7 +92,7 @@ final class AppModel: ObservableObject {
                                   frameId: frameId, mode: mode, startedElapsedMs: Monotonic.nowMs)
         let token = UUID()
         let publish: (SensorReading) -> Void = { [weak self] reading in
-            Task { @MainActor in if self?.sensorToken == token { self?.reading = reading } }
+            Task { @MainActor [weak self] in if self?.sensorToken == token { self?.reading = reading } }
         }
         sensorToken = token
         reading = SensorReading()
@@ -180,7 +179,7 @@ final class AppModel: ObservableObject {
     }
 
     private func write(_ snapshot: [ScanSession]) async throws {
-        let store = store
+        let store = self.store
         try await Task.detached { try store.save(snapshot) }.value
     }
 

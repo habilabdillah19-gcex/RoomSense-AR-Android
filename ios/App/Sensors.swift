@@ -50,7 +50,7 @@ final class SoundMonitor {
     }
 
     private func tearDown() {
-        observer.map(NotificationCenter.default.removeObserver)
+        if let observer { NotificationCenter.default.removeObserver(observer) }
         observer = nil
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
@@ -94,6 +94,48 @@ private final class LevelMeter {
     }
 }
 
+/// One timed connection. Every method runs on the queue passed to `start`.
+private final class ConnectAttempt: @unchecked Sendable {
+    private let connection: NWConnection
+    private let source: String
+    private var completion: ((SensorReading) -> Void)?
+    private var startedNs: UInt64 = 0
+
+    init(_ connection: NWConnection, source: String, completion: @escaping (SensorReading) -> Void) {
+        self.connection = connection
+        self.source = source
+        self.completion = completion
+    }
+
+    func start(on queue: DispatchQueue) {
+        connection.stateUpdateHandler = { [self] state in
+            switch state {
+            case .ready:
+                let ms = Double(DispatchTime.now().uptimeNanoseconds - startedNs) / 1_000_000
+                finish(SensorReading(status: .valid, value: ms, unit: "ms", source: source,
+                                     timestampIso: IsoTime.now(), elapsedMs: Monotonic.nowMs))
+            case .waiting, .failed:
+                finish(SensorReading(status: .error, source: source,
+                                     detail: "Koneksi ditolak atau tidak dapat dijangkau. Untuk target lokal, periksa izin Jaringan Lokal."))
+            default: break
+            }
+        }
+        queue.asyncAfter(deadline: .now() + 2) { [self] in
+            finish(SensorReading(status: .timeout, source: source, detail: "Koneksi TCP melebihi 2 detik"))
+        }
+        startedNs = DispatchTime.now().uptimeNanoseconds
+        connection.start(queue: queue)
+    }
+
+    private func finish(_ reading: SensorReading) {
+        guard let completion else { return }
+        self.completion = nil
+        connection.stateUpdateHandler = nil
+        connection.cancel()
+        completion(reading)
+    }
+}
+
 /// Time to open one TCP connection to one explicit endpoint, once a second. Not ICMP.
 final class LatencyMonitor {
     private let queue = DispatchQueue(label: "roomsense.latency")
@@ -121,35 +163,10 @@ final class LatencyMonitor {
             return SensorReading(status: .error, source: source, detail: "Hostname tidak ditemukan")
         }
         return await withCheckedContinuation { continuation in
-            let connection = NWConnection(host: host, port: port, using: .tcp)
-            var start = DispatchTime.now()
-            var finished = false // Touched on `queue` only.
-            func finish(_ reading: SensorReading) {
-                guard !finished else { return }
-                finished = true
-                connection.stateUpdateHandler = nil
-                connection.cancel()
-                continuation.resume(returning: reading)
+            let attempt = ConnectAttempt(NWConnection(host: host, port: port, using: .tcp), source: source) {
+                continuation.resume(returning: $0)
             }
-            connection.stateUpdateHandler = { state in
-                switch state {
-                case .ready:
-                    let ms = Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000
-                    finish(SensorReading(status: .valid, value: ms, unit: "ms", source: source,
-                                         timestampIso: IsoTime.now(), elapsedMs: Monotonic.nowMs))
-                case .waiting, .failed:
-                    finish(SensorReading(status: .error, source: source,
-                                         detail: "Koneksi ditolak atau tidak dapat dijangkau. Untuk target lokal, periksa izin Jaringan Lokal."))
-                default: break
-                }
-            }
-            queue.async {
-                start = DispatchTime.now()
-                connection.start(queue: queue)
-            }
-            queue.asyncAfter(deadline: .now() + 2) {
-                finish(SensorReading(status: .timeout, source: source, detail: "Koneksi TCP melebihi 2 detik"))
-            }
+            queue.async { attempt.start(on: queue) }
         }
     }
 
@@ -162,7 +179,7 @@ final class LatencyMonitor {
                 hints.ai_socktype = SOCK_STREAM
                 hints.ai_flags = AI_ADDRCONFIG
                 var list: UnsafeMutablePointer<addrinfo>?
-                defer { list.map(freeaddrinfo) }
+                defer { if let list { freeaddrinfo(list) } }
                 var text = [CChar](repeating: 0, count: Int(NI_MAXHOST))
                 guard getaddrinfo(name, nil, &hints, &list) == 0, let first = list?.pointee,
                       getnameinfo(first.ai_addr, first.ai_addrlen, &text, socklen_t(text.count), nil, 0, NI_NUMERICHOST) == 0

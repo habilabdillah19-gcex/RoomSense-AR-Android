@@ -7,7 +7,7 @@ final class RoomSenseUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
         // A real TCP measurement against a listener inside the demo app, so no internet is needed.
-        app.launchArguments = ["-demo", "-scan_mode", "TCP_LOCAL", "-local_host", "127.0.0.1", "-local_port", "18080"]
+        app.launchArguments = ["-scan_mode", "TCP_LOCAL", "-local_host", "127.0.0.1", "-local_port", "18080", "-demo"]
         app.launch()
     }
 
@@ -25,7 +25,7 @@ final class RoomSenseUITests: XCTestCase {
             let old = (field.value as? String) ?? ""
             field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + value)
         }
-        app.buttons["Selesai"].tap()
+        app.buttons["Selesai mengetik"].tap()
         let save = app.buttons["savePoint"]
         XCTAssertTrue(save.waitForExistence(timeout: 5))
         let enabled = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: save)

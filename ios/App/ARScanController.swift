@@ -24,15 +24,16 @@ struct HeatmapStats: Equatable {
 
 /// Owns the ARKit session and draws measured points and the estimated field. All calls and
 /// callbacks are on the main thread; only the IDW field is computed elsewhere.
+@MainActor
 final class ARScanController: NSObject, ARSessionDelegate {
     static let isSupported = ARWorldTrackingConfiguration.isSupported
 
     /// Called for every tracked frame; returns the sample when the model stored one.
-    var onPose: ((Vec3, String) -> RoomSample?)?
-    var onStatus: ((ARStatus) -> Void)?
-    var onStats: ((HeatmapStats) -> Void)?
+    var onPose: (@MainActor (Vec3, String) -> RoomSample?)?
+    var onStatus: (@MainActor (ARStatus) -> Void)?
+    var onStats: (@MainActor (HeatmapStats) -> Void)?
     /// The coordinate frame is no longer valid, so a running scan has to end.
-    var onFrameLost: (() -> Void)?
+    var onFrameLost: (@MainActor () -> Void)?
 
     let view = ARSCNView()
     private(set) var frameId: String?

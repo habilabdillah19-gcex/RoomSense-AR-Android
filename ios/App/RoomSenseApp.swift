@@ -1,3 +1,4 @@
+import Network
 import SwiftUI
 
 @main
@@ -9,7 +10,7 @@ struct RoomSenseApp: App {
         WindowGroup {
             ScanScreen()
                 .environmentObject(model)
-                .tint(.brand)
+                .tint(Color.brand)
                 .preferredColorScheme(theme == "LIGHT" ? .light : theme == "DARK" ? .dark : nil)
         }
     }
@@ -23,8 +24,6 @@ struct RoomSenseApp: App {
 }
 
 #if DEBUG
-import Network
-
 /// Sample history and a local TCP service for the simulator UI test. Not part of release builds.
 enum Demo {
     private static var listener: NWListener?

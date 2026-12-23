@@ -55,7 +55,7 @@ struct HistoryView: View {
                     .disabled(!model.canStart)
                     if model.transfer.busy { ProgressView().frame(maxWidth: .infinity) }
                     if let message = model.transfer.message {
-                        Text(message).font(.footnote).foregroundStyle(model.transfer.isError ? .red : .secondary)
+                        Text(message).font(.footnote).foregroundStyle(model.transfer.isError ? Color.red : Color.secondary)
                     }
                 } header: { Text("Backup & pemulihan") } footer: {
                     Text("File JSON yang sama dapat dibuka di RoomSense Android 3.6.0 ke atas. Sesi yang sudah ada tidak ditimpa. Batas: 16 MiB, 1.000 sesi, 30.000 titik.")
