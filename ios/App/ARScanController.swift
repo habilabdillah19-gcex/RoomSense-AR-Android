@@ -25,7 +25,7 @@ struct HeatmapStats: Equatable {
 /// Owns the ARKit session and draws measured points and the estimated field. All calls and
 /// callbacks are on the main thread; only the IDW field is computed elsewhere.
 @MainActor
-final class ARScanController: NSObject, ARSessionDelegate {
+final class ARScanController: NSObject, @preconcurrency ARSessionDelegate {
     static let isSupported = ARWorldTrackingConfiguration.isSupported
 
     /// Called for every tracked frame; returns the sample when the model stored one.

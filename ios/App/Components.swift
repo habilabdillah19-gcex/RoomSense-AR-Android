@@ -18,13 +18,25 @@ func localDate(_ iso: String) -> String {
     IsoTime.parse(iso)?.formatted(date: .abbreviated, time: .shortened) ?? iso
 }
 
+private struct OverCameraKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    /// Panels are translucent over the camera and solid elsewhere, where a material has no contrast.
+    var overCamera: Bool {
+        get { self[OverCameraKey.self] }
+        set { self[OverCameraKey.self] = newValue }
+    }
+}
+
 struct Panel<Content: View>: View {
-    @ViewBuilder let content: Content
+    @Environment(\.overCamera) private var overCamera
+    private let content: Content
+    init(@ViewBuilder content: () -> Content) { self.content = content() }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) { content }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(overCamera ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(Color(.secondarySystemGroupedBackground)), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 }
 
@@ -79,7 +91,7 @@ struct PointMap: View {
                 .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8))
                 .padding(8)
         }
-        .background(Color(.secondarySystemBackground))
+        .background(Color(.tertiarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Peta \(projection.label), \(points.count) titik terukur")

@@ -22,6 +22,8 @@ data class SessionComparison(
     val bandsAfter: BandShare,
     val verdict: ComparisonVerdict
 ) {
+    /** A difference between two dBm, dBFS or dB SPL values is in dB. */
+    val deltaUnit: String get() = if (unit == "ms") "ms" else "dB"
     val meanDelta: Double get() = after.mean - before.mean
     val worstDelta: Double get() = worstAfter - worstBefore
 

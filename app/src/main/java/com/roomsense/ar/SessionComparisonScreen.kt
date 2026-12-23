@@ -81,8 +81,8 @@ private fun ComparisonResult(before: ScanSession, after: ScanSession, result: Se
                 ComparisonVerdict.SIMILAR -> "Rata-rata hampir sama"
                 ComparisonVerdict.WORSE -> "Rata-rata memburuk"
             }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(signed(result.meanDelta, result.unit), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-            Text("Titik terburuk: ${plain(result.worstBefore)} menjadi ${plain(result.worstAfter)} ${result.unit} (${signed(result.worstDelta, result.unit)})",
+            Text(signed(result.meanDelta, result.deltaUnit), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+            Text("Titik terburuk: ${plain(result.worstBefore)} menjadi ${plain(result.worstAfter)} ${result.unit} (${signed(result.worstDelta, result.deltaUnit)})",
                 style = MaterialTheme.typography.bodySmall)
         }
     }
@@ -90,7 +90,7 @@ private fun ComparisonResult(before: ScanSession, after: ScanSession, result: Se
     SessionColumn("Sesudah", after, result.after, result.bandsAfter)
     Text("Hanya sebaran nilai yang dibandingkan. Titik asal tiap sesi berbeda, jadi posisi titik tidak dicocokkan. Agar adil, lewati rute yang sama pada kedua sesi.",
         style = MaterialTheme.typography.bodySmall)
-    Text("Selisih rata-rata di bawah ${plain(SessionComparison.similarWithin(before.mode))} ${result.unit} dianggap hampir sama. Ini aturan tampilan, bukan uji statistik.",
+    Text("Selisih rata-rata di bawah ${plain(SessionComparison.similarWithin(before.mode))} ${result.deltaUnit} dianggap hampir sama. Ini aturan tampilan, bukan uji statistik.",
         style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
 }
 

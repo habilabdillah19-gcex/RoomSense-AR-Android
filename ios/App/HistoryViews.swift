@@ -225,15 +225,15 @@ struct ComparisonView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(r.verdict == .better ? "Rata-rata membaik" : r.verdict == .worse ? "Rata-rata memburuk" : "Rata-rata hampir sama")
                             .font(.headline)
-                        Text(signed(r.meanDelta, r.unit)).font(.largeTitle.bold())
-                        Text("Titik terburuk: \(fixed(r.worstBefore)) menjadi \(fixed(r.worstAfter)) \(r.unit) (\(signed(r.worstDelta, r.unit)))").font(.callout)
+                        Text(signed(r.meanDelta, r.deltaUnit)).font(.largeTitle.bold())
+                        Text("Titik terburuk: \(fixed(r.worstBefore)) menjadi \(fixed(r.worstAfter)) \(r.unit) (\(signed(r.worstDelta, r.deltaUnit)))").font(.callout)
                     }
                 }
                 side("Sebelum", pair.before, r.before, r.bandsBefore)
                 side("Sesudah", pair.after, r.after, r.bandsAfter)
                 Section {
                     Text("Hanya sebaran nilai yang dibandingkan. Titik asal tiap sesi berbeda, jadi posisi titik tidak dicocokkan. Agar adil, lewati rute yang sama pada kedua sesi.")
-                    Text("Selisih rata-rata di bawah \(short(SessionComparison.similarWithin(a.mode))) \(r.unit) dianggap hampir sama. Ini aturan tampilan, bukan uji statistik.")
+                    Text("Selisih rata-rata di bawah \(short(SessionComparison.similarWithin(a.mode))) \(r.deltaUnit) dianggap hampir sama. Ini aturan tampilan, bukan uji statistik.")
                 }
                 .font(.footnote).foregroundStyle(.secondary)
             } else {

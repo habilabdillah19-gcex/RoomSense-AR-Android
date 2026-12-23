@@ -59,6 +59,7 @@ struct ScanScreen: View {
             }
             .frame(maxWidth: 760)
             .padding(12)
+            .environment(\.overCamera, useAR)
         }
         .onAppear { if useAR { model.ar.run() } }
         .onChange(of: useAR) { _, on in

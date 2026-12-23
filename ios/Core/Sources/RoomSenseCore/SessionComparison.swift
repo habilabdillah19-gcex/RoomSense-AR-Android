@@ -56,6 +56,8 @@ struct SessionComparison: Equatable {
     let bandsAfter: BandShare
     let verdict: Verdict
 
+    /// A difference between two dBm, dBFS or dB SPL values is in dB.
+    var deltaUnit: String { unit == "ms" ? "ms" : "dB" }
     var meanDelta: Double { after.mean - before.mean }
     var worstDelta: Double { worstAfter - worstBefore }
 

@@ -18,6 +18,7 @@ class SessionComparisonTest {
         val new = session("new", listOf(-60.0, -50.0), "2026-12-22T01:00:00.500Z")
         for (r in listOf(SessionComparison.of(old, new), SessionComparison.of(new, old))) {
             assertEquals(20.0, r!!.meanDelta, 1e-9)
+            assertEquals("dB", r.deltaUnit)
             assertEquals(-80.0, r.worstBefore, 0.0)
             assertEquals(-60.0, r.worstAfter, 0.0)
             assertEquals(ComparisonVerdict.BETTER, r.verdict)

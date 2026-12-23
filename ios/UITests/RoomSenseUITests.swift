@@ -44,7 +44,8 @@ final class RoomSenseUITests: XCTestCase {
         shot("2-manual")
         app.buttons["Akhiri scan"].tap()
         app.buttons["Riwayat sesi"].tap()
-        let row = app.staticTexts["Scan 3"]
+        // The scan screen behind the sheet shows the same name.
+        let row = app.cells.staticTexts["Scan 3"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.tap()
         XCTAssertTrue(app.staticTexts["2 titik terukur"].waitForExistence(timeout: 5) || app.staticTexts["2 TITIK TERUKUR"].exists)
@@ -67,7 +68,7 @@ final class RoomSenseUITests: XCTestCase {
         XCTAssertTrue(other.waitForExistence(timeout: 5))
         other.tap()
         XCTAssertTrue(app.staticTexts["Rata-rata membaik"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["+14.0 dBm"].exists)
+        XCTAssertTrue(app.staticTexts["+14.0 dB"].exists)
         shot("6-bandingkan")
     }
 }
