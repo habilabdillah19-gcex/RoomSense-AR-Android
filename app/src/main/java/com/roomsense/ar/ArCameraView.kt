@@ -118,6 +118,14 @@ private class ArSessionController(
         view.onPause()
         try {
             if (session == null) {
+                val availability = ArCoreApk.getInstance().checkAvailability(activity)
+                if (!availability.isSupported) {
+                    renderer.report(if (availability == ArCoreApk.Availability.UNSUPPORTED_DEVICE_NOT_CAPABLE)
+                        arSetupFailure("UnavailableDeviceNotCompatibleException")
+                    else ArStatus("Dukungan AR belum terverifikasi",
+                        guidance = "Gunakan mode manual 2D atau coba periksa ulang.", canRetry = true))
+                    return
+                }
                 when (ArCoreApk.getInstance().requestInstall(activity, !installRequested)) {
                     ArCoreApk.InstallStatus.INSTALL_REQUESTED -> {
                         installRequested = true

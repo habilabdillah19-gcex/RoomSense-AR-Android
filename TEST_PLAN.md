@@ -58,3 +58,13 @@
 - [ ] Uji pergantian orientasi selama backup/impor. Import hanya selesai setelah penyimpanan atomik berhasil; relaunch dan periksa riwayat.
 - [ ] Uji migration antar-APK Debug: ekspor/backup di lokasi luar aplikasi, uninstall, instal v3.4.0, impor hasil backup, periksa seluruh data; jangan uninstall sebelum file terverifikasi.
 - [ ] Mode riwayat dan pemulihan tetap dapat digunakan tanpa izin kamera atau mikrofon; tidak ada izin baru.
+
+
+## P7 — AR Optional + pengukuran manual pada perangkat non-ARCore
+
+1. Instal debug APK pada Xiaomi Pad 7. Jika unsupported, buka aplikasi tanpa dialog instalasi Google Play Services for AR dan tanpa izin kamera. Pastikan Manual 2D terpilih serta AR 3D tidak dapat dipilih.
+2. Sambungkan Wi-Fi, pilih RSSI, mulai scan, isi X/Z dalam meter dari titik asal, simpan pembacaan valid. Ulangi di posisi lain; cek titik berwarna dan nilai. Percobaan menekan berulang tanpa pembacaan baru tidak menambahkan titik.
+3. Uji AudioRecord (izinkan mikrofon), TCP lokal/internet; cek kegagalan/timeout tidak tercatat sebagai nilai valid. Akhiri scan dan buka riwayat, statistik, tinjauan X/Z serta ekspor JSON/CSV.
+4. Backup sesi manual dan ARCore, impor dalam v3.5.0, cek sumber koordinat benar, Y manual = 0, duplikat tidak ditimpa. Coba JSON v3.4.0 dan pastikan tetap dapat diimpor.
+5. Uji perangkat ARCore yang didukung: AR 3D masih berjalan, pindah ke Manual 2D saat tidak scanning, kembali ke AR 3D; hindari pergantian mode saat scan sedang berlangsung.
+6. Uji rotate tablet, background/resume, penolakan izin mikrofon, kegagalan pemeriksaan dukungan AR, dan pemulihan sesi selesai.

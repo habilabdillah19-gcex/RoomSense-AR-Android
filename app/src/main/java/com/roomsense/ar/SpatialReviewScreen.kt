@@ -48,14 +48,15 @@ fun SpatialReviewDialog(session: ScanSession, onDismiss: () -> Unit) {
     val selected = points.firstOrNull { it.id == selectedId } ?: extreme
     val selectedIndex = selected?.let { p -> points.indexOfFirst { it.id == p.id } } ?: -1
     var projectionName by rememberSaveable(session.id) { mutableStateOf(ReviewProjection.TOP.name) }
-    val projection = runCatching { ReviewProjection.valueOf(projectionName) }.getOrDefault(ReviewProjection.TOP)
+    val manual = session.coordinateSource == CoordinateSource.MANUAL
+    val projection = if (manual) ReviewProjection.TOP else runCatching { ReviewProjection.valueOf(projectionName) }.getOrDefault(ReviewProjection.TOP)
     var zoom by rememberSaveable(session.id, unit, projectionName) { mutableFloatStateOf(1f) }
     var panX by rememberSaveable(session.id, unit, projectionName) { mutableFloatStateOf(0f) }
     var panY by rememberSaveable(session.id, unit, projectionName) { mutableFloatStateOf(0f) }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     val bounds = remember(points, projection) { SpatialReview.bounds(points, projection) }
     val rendered = remember(points, selected?.id, extreme?.id) { SpatialReview.renderSubset(points, selected?.id, extreme?.id) }
-    val links = remember(rendered) { rendered.zipWithNext().filter { (a, b) -> SpatialReview.linked(a, b) } }
+    val links = remember(rendered, manual) { if (manual) emptyList() else rendered.zipWithNext().filter { (a, b) -> SpatialReview.linked(a, b) } }
     val density = LocalDensity.current
     val pointRadius = with(density) { 4.5.dp.toPx() }
     val tapRadius = with(density) { 24.dp.toPx() }
@@ -84,7 +85,7 @@ fun SpatialReviewDialog(session: ScanSession, onDismiss: () -> Unit) {
                 HorizontalDivider()
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Jejak sampel lokal ARCore • bukan denah atau GPS.", style = MaterialTheme.typography.bodySmall)
+                    Text(if (manual) "Peta titik X/Z manual • posisi input pengguna, bukan hasil tracking atau GPS." else "Jejak sampel lokal ARCore • bukan denah atau GPS.", style = MaterialTheme.typography.bodySmall)
                     if (points.isEmpty()) {
                         Text("Tidak ada sampel dengan nilai dan koordinat yang valid.", style = MaterialTheme.typography.bodyMedium)
                     } else {
@@ -99,7 +100,7 @@ fun SpatialReviewDialog(session: ScanSession, onDismiss: () -> Unit) {
                                 }
                             }
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!manual) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ReviewProjection.entries.forEach { item ->
                                 FilterChip(selected = projection == item, onClick = { projectionName = item.name },
                                     label = { Text(item.label, maxLines = 1) }, modifier = Modifier.weight(1f))
@@ -172,6 +173,7 @@ fun SpatialReviewDialog(session: ScanSession, onDismiss: () -> Unit) {
                             }
                         }
                         Text(if (rendered.size < points.size) "Tampilan ${rendered.size} dari ${points.size} titik. Semua sampel tersedia lewat navigasi titik dan ekspor."
+                            else if (manual) "Geser untuk pan, sentuh titik untuk memilih. Titik tidak menyatakan jalur otomatis."
                             else "Geser untuk pan, sentuh titik untuk memilih. Garis hanya menghubungkan sampel berurutan yang berdekatan.",
                             style = MaterialTheme.typography.bodySmall)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -194,7 +196,8 @@ fun SpatialReviewDialog(session: ScanSession, onDismiss: () -> Unit) {
                                     Text("Titik #${sample.index}${if (sample.id == extreme?.id) " • nilai ekstrem" else ""}",
                                         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                     Text(sample.reading.displayText(), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                                    Text(String.format(Locale.US, "X %.2f  ·  Y %.2f  ·  Z %.2f m", sample.x, sample.y, sample.z),
+                                    Text(if (manual) String.format(Locale.US, "X %.2f  ·  Z %.2f m (manual)", sample.x, sample.z)
+                                        else String.format(Locale.US, "X %.2f  ·  Y %.2f  ·  Z %.2f m", sample.x, sample.y, sample.z),
                                         style = MaterialTheme.typography.bodySmall)
                                     Text(sample.timestampIso, style = MaterialTheme.typography.labelSmall)
                                 }
@@ -213,7 +216,7 @@ fun SpatialReviewDialog(session: ScanSession, onDismiss: () -> Unit) {
                                 else -> "Lihat latensi tertinggi"
                             })
                         }
-                        Text("Analisis sampel asli yang tersimpan; tidak mengembalikan anchor ke ruangan nyata dan tidak membuat estimasi baru.",
+                        Text(if (manual) "Sampel sensor asli dengan posisi 2D yang ditentukan pengguna. Tidak mengestimasi area di antara titik." else "Analisis sampel asli yang tersimpan; tidak mengembalikan anchor ke ruangan nyata dan tidak membuat estimasi baru.",
                             style = MaterialTheme.typography.bodySmall)
                     }
                 }

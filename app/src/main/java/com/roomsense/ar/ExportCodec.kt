@@ -3,14 +3,14 @@ package com.roomsense.ar
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** v1 session schema; positions in metres in a non-geographic ARCore coordinate frame. */
+/** v1 session schema: explicit non-geographic ARCore or user-entered floor coordinates. */
 object ExportCodec {
     fun csv(session: ScanSession): String = buildString {
-        appendLine("session_id,session_name,frame_id,session_started_at,session_ended_at,sample_id,index,timestamp_iso,measured_at,mode,status,value_numeric,unit,source,raw_dbfs,calibration_offset_db,label,pos_x_m,pos_y_m,pos_z_m")
+        appendLine("session_id,session_name,frame_id,coordinate_system,session_started_at,session_ended_at,sample_id,index,timestamp_iso,measured_at,mode,status,value_numeric,unit,source,raw_dbfs,calibration_offset_db,label,pos_x_m,pos_y_m,pos_z_m")
         session.samples.sortedBy { it.index }.forEach { sample ->
             val r = sample.reading
             appendLine(listOf(
-                cell(session.id), cell(session.name, protectFormula = true), cell(session.frameId),
+                cell(session.id), cell(session.name, protectFormula = true), cell(session.frameId), cell(session.coordinateSource.jsonLabel),
                 cell(session.startedAt), cell(session.endedAt.orEmpty()), cell(sample.id), sample.index.toString(),
                 cell(sample.timestampIso), cell(r.timestampIso), cell(sample.mode.name), cell(r.status.name),
                 number(r.value), cell(r.unit), cell(r.source, protectFormula = true),
@@ -48,7 +48,7 @@ object ExportCodec {
         put("session_id", session.id)
         put("name", session.name)
         put("frame_id", session.frameId)
-        put("coordinate_system", "ARCore local Cartesian; metres; Y-up; not GPS")
+        put("coordinate_system", session.coordinateSource.jsonLabel)
         put("mode", session.mode.name)
         put("started_at", session.startedAt)
         put("ended_at", session.endedAt ?: JSONObject.NULL)
@@ -83,6 +83,9 @@ object ExportCodec {
 
     internal fun readSession(o: JSONObject): ScanSession {
         val id = o.getString("session_id")
+        val frameId = o.getString("frame_id")
+        val coordinateSource = CoordinateSource.fromFrameId(frameId)
+        require(o.getString("coordinate_system") == coordinateSource.jsonLabel) { "Sumber koordinat tidak cocok dengan frame sesi." }
         val mode = ScanMode.valueOf(o.getString("mode"))
         val samples = o.getJSONArray("samples")
         val items = List(samples.length()) { i ->
@@ -110,7 +113,7 @@ object ExportCodec {
                 x = pos.getDouble("x").toFloat(), y = pos.getDouble("y").toFloat(), z = pos.getDouble("z").toFloat()
             )
         }
-        return ScanSession(id = id, name = o.getString("name"), frameId = o.getString("frame_id"),
+        return ScanSession(id = id, name = o.getString("name"), frameId = frameId,
             mode = mode, startedAt = o.getString("started_at"),
             endedAt = if (o.isNull("ended_at")) null else o.getString("ended_at"), samples = items)
     }

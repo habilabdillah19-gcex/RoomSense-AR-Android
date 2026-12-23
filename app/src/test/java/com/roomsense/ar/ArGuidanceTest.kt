@@ -15,6 +15,7 @@ class ArGuidanceTest {
     @Test fun unsupportedDeviceKeepsReviewAvailableAndAvoidsRetryLoop() {
         val status = arSetupFailure("UnavailableDeviceNotCompatibleException")
         assertFalse(status.canRetry)
+        assertTrue(status.unsupported)
         assertNull(status.frameId)
         assertTrue(status.guidance.orEmpty().contains("tinjauan"))
         assertTrue(arSetupFailure("CameraNotAvailableException").canRetry)

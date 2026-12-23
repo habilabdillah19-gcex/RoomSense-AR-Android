@@ -1,3 +1,12 @@
+## v3.5.0 — kompatibilitas perangkat tanpa ARCore
+
+RoomSense memeriksa dukungan ARCore terlebih dahulu (AR Optional). Perangkat yang tidak didukung atau belum terverifikasi, termasuk Xiaomi Pad 7 yang menunjukkan pesan inkompatibilitas Play Services for AR, dapat memilih **Manual 2D** tanpa memasang layanan AR atau memberi izin kamera. AR 3D tetap tersedia hanya pada perangkat yang didukung.
+
+- Pilih mode Wi-Fi RSSI, suara, latensi TCP internet/lokal; mulai scan, ukur jarak X/Z terhadap titik asal ruangan, tunggu pembacaan baru, lalu simpan titik.
+- Peta 2D menampilkan titik sensor asli berwarna berdasarkan nilai; tidak melacak posisi, tidak membuat heatmap 3D atau denah otomatis. Y=0 adalah placeholder bidang 2D, bukan tinggi terukur.
+- Riwayat, tinjauan X/Z, statistik, ekspor CSV/JSON, dan backup/import tetap tersedia. CSV mendapat kolom `coordinate_system`; JSON v1 membedakan frame ARCore lama dan frame `manual:`. Backup manual dapat dipulihkan mulai v3.5.0; versi sebelumnya tidak menerima sistem koordinat manual.
+- Jangan memaksa pemasangan ARCore di perangkat yang tidak tersertifikasi. Verifikasi perangkat fisik diperlukan.
+
 # RoomSense AR v3.4.0 — P0–P6
 
 Aplikasi Android native untuk pemetaan spasial suara dan jaringan dengan Kotlin, Jetpack Compose, ARCore, dan OpenGL ES 2.0. Terpisah dari proyek GeoAR.

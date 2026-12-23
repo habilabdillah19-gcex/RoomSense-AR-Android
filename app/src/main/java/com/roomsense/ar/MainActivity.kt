@@ -50,6 +50,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.google.ar.core.ArCoreApk
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -136,6 +137,28 @@ fun RoomSenseScreen(
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var reviewId by rememberSaveable { mutableStateOf<String?>(null) }
     var cameraAttempt by rememberSaveable { mutableIntStateOf(0) }
+    var availabilityAttempt by remember { mutableIntStateOf(0) }
+    var availability by remember { mutableStateOf<ArCoreApk.Availability?>(null) }
+    var checkingAr by remember { mutableStateOf(true) }
+    var preferManual by rememberSaveable { mutableStateOf(false) }
+    var runtimeUnsupported by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(ar.unsupported) {
+        if (ar.unsupported) { runtimeUnsupported = true; preferManual = true }
+    }
+    LaunchedEffect(activity, availabilityAttempt) {
+        checkingAr = true
+        // Optional AR: never invoke requestInstall until device support is known.
+        repeat(16) {
+            val result = runCatching { ArCoreApk.getInstance().checkAvailability(activity) }.getOrNull()
+            availability = result
+            if (result == null || !result.isTransient) {
+                checkingAr = false
+                return@LaunchedEffect
+            }
+            delay(250)
+        }
+        checkingAr = false
+    }
     var deleteId by rememberSaveable { mutableStateOf<String?>(null) }
     var exporting by remember { mutableStateOf(false) }
     var modeMenu by remember { mutableStateOf(false) }
@@ -161,6 +184,12 @@ fun RoomSenseScreen(
     LaunchedEffect(hasCamera) { if (!hasCamera) heatStats = HeatmapStats() }
     val activeSession = sessions.firstOrNull { it.id == activeId }
     val scanning = activeId != null
+    val arSupported = availability?.isSupported == true && !ar.unsupported && !runtimeUnsupported
+    val useAr = activeSession?.let { it.coordinateSource == CoordinateSource.ARCORE }
+        ?: (arSupported && !preferManual)
+    LaunchedEffect(useAr) {
+        if (!useAr) { focus = false; heatStats = HeatmapStats() }
+    }
     val currentMode = activeSession?.mode ?: mode
     val reading = if (currentMode == ScanMode.SOUND) soundReading else networkReading
     var nowMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
@@ -174,15 +203,24 @@ fun RoomSenseScreen(
         nowMs - reading.elapsedMs > (if (currentMode == ScanMode.SOUND) 1200 else 2500)) {
         SensorReading(ReadingStatus.UNAVAILABLE, detail = "Menunggu pembacaan terbaru")
     } else reading
-    val lastSession = activeSession ?: sessions.firstOrNull { it.mode == currentMode }
+    val lastSession = activeSession ?: sessions.firstOrNull {
+        it.mode == currentMode && (it.coordinateSource == CoordinateSource.ARCORE) == useAr
+    }
     val latestSample = lastSession?.samples?.lastOrNull()
+    val manualCanRecord = activeSession?.let { session ->
+        session.coordinateSource == CoordinateSource.MANUAL &&
+            reading.isFresh(maxOf(nowMs, reading.elapsedMs), if (currentMode == ScanMode.SOUND) 1200L else 2500L) &&
+            reading.elapsedMs >= session.startedElapsedMs &&
+            reading.elapsedMs > (session.samples.lastOrNull()?.reading?.elapsedMs ?: -1L) &&
+            storageError == null
+    } ?: false
 
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasCamera = granted
         notice = if (granted) "Arahkan kamera ke permukaan bertekstur untuk tracking." else "Izin kamera diperlukan untuk pemetaan AR."
     }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        notice = if (granted) "Izin mikrofon diberikan. Mulai scan setelah AR siap." else "Izin mikrofon diperlukan untuk mode suara."
+        notice = if (granted) "Izin mikrofon diberikan. Mulai scan kembali." else "Izin mikrofon diperlukan untuk mode suara."
     }
 
     val importDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -212,11 +250,11 @@ fun RoomSenseScreen(
 
     fun startScan() {
         notice = null
-        if (!hasCamera) {
+        if (useAr && !hasCamera) {
             cameraPermission.launch(Manifest.permission.CAMERA)
             return
         }
-        if (!ar.tracking) {
+        if (useAr && !ar.tracking) {
             notice = "Tunggu AR tracking aktif. Gerakkan kamera perlahan."
             return
         }
@@ -235,7 +273,8 @@ fun RoomSenseScreen(
             settingsOpen = true
             return
         }
-        notice = model.startScan(mode, sessionName, calibrationOffset, target)
+        if (!useAr) preferManual = true
+        notice = model.startScan(mode, sessionName, calibrationOffset, target, manual = !useAr)
     }
 
     fun export(session: ScanSession, json: Boolean) {
@@ -259,7 +298,7 @@ fun RoomSenseScreen(
     }
 
     Box(Modifier.fillMaxSize().background(scheme.background)) {
-        if (hasCamera) {
+        if (useAr && hasCamera) {
             key(cameraAttempt) {
             ArCameraView(activity = activity,
                 request = activeSession?.let { ScanRequest(it.id, it.mode, it.startedElapsedMs, reading) },
@@ -279,15 +318,15 @@ fun RoomSenseScreen(
                         Column(Modifier.weight(1f)) {
                             Text("RoomSense AR", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Box(Modifier.size(8.dp).background(if (ar.tracking) Color(0xFF34D399) else Color(0xFFFBBF24), CircleShape))
-                                Text(ar.message, style = MaterialTheme.typography.labelSmall, maxLines = 2)
+                                Box(Modifier.size(8.dp).background(if ((useAr && ar.tracking) || !useAr) Color(0xFF34D399) else Color(0xFFFBBF24), CircleShape))
+                                Text(if (useAr) ar.message else "Mode manual 2D", style = MaterialTheme.typography.labelSmall, maxLines = 2)
                             }
                         }
-                        IconButton(onClick = { focus = !focus }) {
+                        if (useAr) IconButton(onClick = { focus = !focus }) {
                             Icon(if (focus) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
                                 if (focus) "Tampilkan kontrol lengkap" else "Mode fokus kamera")
                         }
-                        if (!focus) {
+                        if (!focus || !useAr) {
                         IconButton(onClick = { historyOpen = true }) {
                             Icon(Icons.Default.History, "Riwayat sesi")
                         }
@@ -296,7 +335,31 @@ fun RoomSenseScreen(
                         }
                         }
                     }
-                    if (focus) {
+                    if (!focus || !useAr) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = useAr, onClick = {
+                                preferManual = false
+                                model.updateArStatus(ArStatus("Menyiapkan kamera AR…"))
+                                cameraAttempt++
+                            }, enabled = arSupported && !scanning && !useAr,
+                                label = { Text("AR 3D") }, modifier = Modifier.weight(1f))
+                            FilterChip(selected = !useAr, onClick = { preferManual = true; notice = null },
+                                enabled = !scanning && useAr, label = { Text("Manual 2D") }, modifier = Modifier.weight(1f))
+                        }
+                        if (!arSupported) {
+                            Text(when {
+                                checkingAr -> "Memeriksa dukungan AR. Pengukuran manual tetap tersedia."
+                                availability == ArCoreApk.Availability.UNSUPPORTED_DEVICE_NOT_CAPABLE || ar.unsupported || runtimeUnsupported ->
+                                    "Perangkat tidak mendukung ARCore. Gunakan mode manual tanpa layanan AR."
+                                else -> "Dukungan AR belum terverifikasi. Pengukuran manual tetap tersedia."
+                            }, style = MaterialTheme.typography.labelSmall, color = muted)
+                            if (!checkingAr && !scanning && !ar.unsupported && !runtimeUnsupported &&
+                                availability != ArCoreApk.Availability.UNSUPPORTED_DEVICE_NOT_CAPABLE) {
+                                TextButton(onClick = { availabilityAttempt++ }) { Text("Periksa dukungan AR lagi") }
+                            }
+                        }
+                    }
+                    if (focus && useAr) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically) {
                             Text(if (scanning) shownReading.displayText() else currentMode.shortLabel,
@@ -350,6 +413,7 @@ fun RoomSenseScreen(
                     if (scanning && shownReading.detail.isNotBlank()) {
                         Text(shownReading.detail, color = muted, style = MaterialTheme.typography.labelSmall)
                     }
+                    if (useAr) {
                     Spacer(Modifier.height(5.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -372,10 +436,16 @@ fun RoomSenseScreen(
                     }
                     HeatmapLegend(heatStats, currentMode, defaultUnit, visualMode)
                     }
+                    }
                 }
             }
 
-            if (!hasCamera) {
+            if (!useAr) {
+                ManualMeasurementPanel(lastSession?.takeIf { it.coordinateSource == CoordinateSource.MANUAL },
+                    scanning = scanning, canRecord = manualCanRecord,
+                    onRecord = { position -> notice = model.recordManual(position) })
+            }
+            if (useAr && !hasCamera) {
                 ElevatedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Kamera diperlukan", style = MaterialTheme.typography.titleMedium)
@@ -384,7 +454,7 @@ fun RoomSenseScreen(
                     }
                 }
             }
-            if (hasCamera && !ar.tracking && ar.guidance != null && !focus) {
+            if (useAr && hasCamera && !ar.tracking && ar.guidance != null && !focus) {
                 Surface(color = panel, contentColor = scheme.onSurface, shape = RoundedCornerShape(12.dp)) {
                     Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(ar.guidance.orEmpty(), style = MaterialTheme.typography.bodySmall)
@@ -438,7 +508,7 @@ fun RoomSenseScreen(
                             }
                         }
                     }
-                    if (scanning && !focus) Text("Bergerak perlahan setiap 0,4 m. Lihat kembali jalur yang sudah dipindai.",
+                    if (scanning && !focus && useAr) Text("Bergerak perlahan setiap 0,4 m. Lihat kembali jalur yang sudah dipindai.",
                         style = MaterialTheme.typography.labelSmall, color = muted)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Button(onClick = { if (scanning) model.stopScan() else startScan() },
@@ -448,7 +518,7 @@ fun RoomSenseScreen(
                             Spacer(Modifier.width(6.dp))
                             Text(if (scanning) "Akhiri scan" else "Mulai scan")
                         }
-                        OutlinedIconButton(onClick = model::clearMarkers, enabled = !scanning) {
+                        if (useAr) OutlinedIconButton(onClick = model::clearMarkers, enabled = !scanning) {
                             Icon(Icons.Default.Refresh, "Bersihkan marker AR; riwayat tetap tersimpan")
                         }
                     }
@@ -587,7 +657,7 @@ fun RoomSenseScreen(
                             }
                         }
                         if (summaries.isEmpty()) Text("Belum ada pembacaan valid.", style = MaterialTheme.typography.bodySmall)
-                        Text("Koordinat lokal ARCore (meter). Frame: ${selectedSession.frameId.take(8)}", style = MaterialTheme.typography.bodySmall)
+                        Text("${selectedSession.coordinateSource.title} (meter). Frame: ${selectedSession.frameId.take(16)}", style = MaterialTheme.typography.bodySmall)
                         Button(onClick = { reviewId = selectedSession.id },
                             enabled = selectedSession.endedAt != null && selectedSession.samples.isNotEmpty() && !scanning,
                             modifier = Modifier.fillMaxWidth()) { Text("Tinjauan spasial") }
@@ -647,6 +717,7 @@ fun RoomSenseScreen(
                                     Column(Modifier.padding(12.dp)) {
                                         Text(session.name, fontWeight = FontWeight.SemiBold)
                                         Text("${session.mode.label} • ${session.samples.size} titik", style = MaterialTheme.typography.bodySmall)
+                                        Text(session.coordinateSource.title, style = MaterialTheme.typography.labelSmall)
                                         Text(if (session.endedAt == null) "Sedang berjalan" else localDate(session.startedAt),
                                             style = MaterialTheme.typography.labelSmall)
                                     }

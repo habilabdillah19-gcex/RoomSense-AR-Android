@@ -15,7 +15,7 @@ internal fun trackingStatus(reason: String, frameId: String): ArStatus {
 
 internal fun arSetupFailure(exceptionName: String): ArStatus = when (exceptionName) {
     "UnavailableDeviceNotCompatibleException" -> ArStatus("Perangkat belum mendukung ARCore",
-        guidance = "Riwayat dan tinjauan sesi tetap bisa dibuka tanpa kamera AR.")
+        guidance = "Gunakan mode manual 2D untuk pengukuran, riwayat dan tinjauan tanpa kamera AR.", unsupported = true)
     "UnavailableArcoreNotInstalledException", "UnavailableApkTooOldException", "UnavailableUserDeclinedInstallationException" ->
         ArStatus("Layanan AR belum siap", guidance = "Instal atau perbarui Google Play Services for AR, kemudian coba ulang kamera.", canRetry = true)
     "UnavailableSdkTooOldException" -> ArStatus("Versi RoomSense perlu diperbarui", guidance = "Perbarui aplikasi sebelum menggunakan AR.")

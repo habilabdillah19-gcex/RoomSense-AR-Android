@@ -19,7 +19,6 @@ object SessionTransfer {
     const val MAX_BYTES = 16 * 1024 * 1024
     const val MAX_SESSIONS = 1000
     const val MAX_SAMPLES = 30_000
-    private const val COORDINATES = "ARCore local Cartesian; metres; Y-up; not GPS"
     private val safeId = Regex("[A-Za-z0-9._:-]{1,128}")
 
     fun readBounded(input: InputStream): ByteArray {
@@ -62,7 +61,8 @@ object SessionTransfer {
         var total = 0
         val ids = HashSet<String>()
         return objects.map { obj ->
-            require(versionOne(obj) && obj.optString("coordinate_system") == COORDINATES) {
+            require(versionOne(obj) && obj.optString("coordinate_system") ==
+                CoordinateSource.fromFrameId(obj.optString("frame_id")).jsonLabel) {
                 "Format atau sistem koordinat sesi tidak didukung."
             }
             val samples = obj.getJSONArray("samples")
@@ -151,6 +151,9 @@ object SessionTransfer {
                 "Identitas atau mode sampel tidak konsisten."
             }
             require(sample.x.isFinite() && sample.y.isFinite() && sample.z.isFinite()) { "Koordinat sampel tidak valid." }
+            if (session.coordinateSource == CoordinateSource.MANUAL) {
+                require(sample.y == 0f && ManualPosition.isValid(sample.x, sample.z)) { "Koordinat manual harus berada pada bidang X/Z, Y=0." }
+            }
             require(r.status == ReadingStatus.VALID && r.value?.isFinite() == true &&
                 r.unit in expectedUnits && (r.rawDbfs == null || r.rawDbfs.isFinite()) &&
                 (r.calibrationOffsetDb == null || r.calibrationOffsetDb.isFinite())) { "Nilai atau unit sampel tidak valid." }

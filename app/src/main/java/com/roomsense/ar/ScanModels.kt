@@ -72,14 +72,17 @@ data class ScanSession(
     val startedElapsedMs: Long = 0,
     val endedAt: String? = null,
     val samples: List<RoomSample> = emptyList()
-)
+) {
+    val coordinateSource: CoordinateSource get() = CoordinateSource.fromFrameId(frameId)
+}
 
 data class ArStatus(
     val message: String,
     val frameId: String? = null,
     val tracking: Boolean = false,
     val guidance: String? = null,
-    val canRetry: Boolean = false
+    val canRetry: Boolean = false,
+    val unsupported: Boolean = false
 )
 data class ScanRequest(val sessionId: String, val mode: ScanMode, val startedElapsedMs: Long, val reading: SensorReading)
 

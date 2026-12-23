@@ -77,18 +77,20 @@ class RoomSenseViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun updateArStatus(status: ArStatus) {
         val active = _sessions.value.firstOrNull { it.id == _activeId.value }
-        if (active != null && status.frameId != active.frameId) stopScan()
+        if (active != null && active.coordinateSource == CoordinateSource.ARCORE && status.frameId != active.frameId) stopScan()
         _arStatus.value = status
     }
 
-    fun startScan(mode: ScanMode, name: String, offsetDb: Double?, target: TcpTarget?): String? {
+    fun startScan(mode: ScanMode, name: String, offsetDb: Double?, target: TcpTarget?, manual: Boolean = false): String? {
         if (_transferUi.value.busy) return "Tunggu hingga proses backup atau impor selesai."
         if (!_ready.value) return "Riwayat belum siap."
         if (_storageError.value != null) return "Selesaikan masalah penyimpanan terlebih dahulu."
         if (_activeId.value != null) return "Sesi sedang berjalan."
         val status = _arStatus.value
-        val frameId = status.frameId ?: return "AR belum siap."
-        if (!status.tracking) return "Tunggu sampai tracking AR aktif."
+        val frameId = if (manual) CoordinateSource.newManualFrameId() else {
+            if (!status.tracking || status.unsupported) return "Tunggu sampai tracking AR aktif."
+            status.frameId ?: return "AR belum siap."
+        }
         if (mode in setOf(ScanMode.TCP_PUBLIC, ScanMode.TCP_LOCAL) && target == null) return "Target TCP belum valid."
         val session = ScanSession(name = name.trim().ifBlank { "Scan ${_sessions.value.size + 1}" },
             frameId = frameId, mode = mode, startedElapsedMs = SystemClock.elapsedRealtime())
@@ -102,8 +104,23 @@ class RoomSenseViewModel(application: Application) : AndroidViewModel(applicatio
         val id = _activeId.value ?: return
         if (sample.sessionId != id || sample.reading.status != ReadingStatus.VALID) return
         val session = _sessions.value.firstOrNull { it.id == id } ?: return
-        if (frameId != session.frameId || sample.mode != session.mode || sample.index != session.samples.size + 1) return
+        if (session.coordinateSource != CoordinateSource.ARCORE || frameId != session.frameId ||
+            sample.mode != session.mode || sample.index != session.samples.size + 1) return
         updateSessions(_sessions.value.map { if (it.id == id) it.copy(samples = it.samples + sample) else it })
+    }
+
+    fun recordManual(position: ManualPosition): String? {
+        val id = _activeId.value ?: return "Mulai sesi manual terlebih dahulu."
+        val session = _sessions.value.firstOrNull { it.id == id } ?: return "Sesi belum tersedia."
+        if (_storageError.value != null) return "Selesaikan masalah penyimpanan terlebih dahulu."
+        val reading = if (session.mode == ScanMode.SOUND) soundReading.value else networkReading.value
+        val sample = try {
+            ManualCapture.capture(session, position, reading, SystemClock.elapsedRealtime(), Instant.now().toString())
+        } catch (e: IllegalArgumentException) {
+            return e.message
+        }
+        updateSessions(_sessions.value.map { if (it.id == id) it.copy(samples = it.samples + sample) else it })
+        return null
     }
 
     fun stopScan() {
