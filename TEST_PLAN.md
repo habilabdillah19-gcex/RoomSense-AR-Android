@@ -85,3 +85,11 @@
 - [ ] Latensi lokal: izin Jaringan Lokal muncul; port tertutup menampilkan Gagal, bukan nilai.
 - [ ] Kunci layar atau pindah aplikasi saat scan: sesi berakhir dan tersimpan.
 - [ ] Putar layar dan coba iPad; tombol Akhiri scan selalu terlihat.
+
+## P9 — Android v3.7.0 dan iOS v1.1.0: Manual 2D
+
+- [ ] Isi ukuran ruangan, mulai scan, sentuh peta di beberapa tempat dan simpan. Tanda silang mengikuti sentuhan; X/Z cocok dengan jarak sebenarnya (±10 cm dari titik yang disentuh).
+- [ ] Peta masih dapat digulir dengan jari yang dimulai di luar atau di atas peta; menggulir tidak memindahkan tanda silang.
+- [ ] Estimasi muncul setelah dua posisi, tidak mengisi area jauh, dan hilang saat sakelar dimatikan.
+- [ ] Ketik posisi di luar ruangan: peta melebar dan garis ruangan tetap.
+- [ ] Xiaomi Pad 7: ulangi dalam orientasi tegak dan mendatar.

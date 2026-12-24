@@ -115,6 +115,8 @@ struct ReviewView: View {
     @State private var selectedId: String?
     @State private var zoom = 1.0
     @State private var pan = CGSize.zero
+    @State private var showArea = true
+    @State private var field = FloorField()
     @GestureState private var drag = CGSize.zero
     @GestureState private var pinch = 1.0
 
@@ -141,7 +143,12 @@ struct ReviewView: View {
                 PointMap(points: points, projection: manual ? .top : projection,
                          selectedId: index.map { points[$0].id }, extremeId: extreme?.id, showLinks: !manual,
                          zoom: min(max(zoom * pinch, 1), 4),
-                         pan: CGSize(width: pan.width + drag.width, height: pan.height + drag.height)) { selectedId = $0.id }
+                         pan: CGSize(width: pan.width + drag.width, height: pan.height + drag.height),
+                         field: field, onSelect: { selectedId = $0.id })
+                    .task(id: "\(unit)-\(showArea)") {
+                        field = manual && showArea
+                            ? await Task.detached { FloorMap.build(points, in: FloorMap.reviewBounds(points)) }.value : FloorField()
+                    }
                     .frame(height: 330)
                     .gesture(DragGesture(minimumDistance: 8)
                         .updating($drag) { value, state, _ in state = value.translation }
@@ -149,6 +156,7 @@ struct ReviewView: View {
                     .simultaneousGesture(MagnifyGesture()
                         .updating($pinch) { value, state, _ in state = value.magnification }
                         .onEnded { zoom = min(max(zoom * $0.magnification, 1), 4) })
+                if manual { Toggle("Estimasi area di sekitar titik", isOn: $showArea).font(.callout) }
                 HStack {
                     Text("\(fixed(zoom))×").font(.callout).monospacedDigit()
                     Slider(value: $zoom, in: 1...4) { Text("Zoom") }
@@ -173,7 +181,7 @@ struct ReviewView: View {
                     .buttonStyle(.bordered)
                     Button { select(extreme) } label: { Text(extremeLabel).frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
                 }
-                Text(manual ? "Posisi berasal dari input pengguna. Area di antara titik tidak diestimasi."
+                Text(manual ? "Lingkaran adalah sampel asli dengan posisi dari pengguna. Area transparan adalah estimasi dari titik terdekat dan tidak memperhitungkan dinding."
                      : "Jejak sampel lokal, bukan denah atau GPS. Garis hanya menghubungkan sampel berurutan yang berdekatan.")
                     .font(.footnote).foregroundStyle(.secondary)
             }

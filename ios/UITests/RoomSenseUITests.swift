@@ -26,6 +26,10 @@ final class RoomSenseUITests: XCTestCase {
             field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + value)
         }
         app.buttons["Selesai mengetik"].tap()
+        tapSave()
+    }
+
+    private func tapSave() {
         let save = app.buttons["savePoint"]
         XCTAssertTrue(save.waitForExistence(timeout: 5))
         let enabled = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: save)
@@ -40,7 +44,12 @@ final class RoomSenseUITests: XCTestCase {
         XCTAssertTrue(app.textFields["X (m)"].waitForExistence(timeout: 10))
         savePoint(x: "0", z: "0")
         savePoint(x: "1.5", z: "0.5")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'X 1.50, Z 0.50 m'")).firstMatch.waitForExistence(timeout: 5))
+        // A third point placed by touching the map instead of typing.
+        app.descendants(matching: .any)["manualMap"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertEqual(app.textFields["X (m)"].value as? String, "2.5")
+        XCTAssertEqual(app.textFields["Z (m)"].value as? String, "2.0")
+        tapSave()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'X 2.50, Z 2.00 m'")).firstMatch.waitForExistence(timeout: 5))
         shot("2-manual")
         app.buttons["Akhiri scan"].tap()
         app.buttons["Riwayat sesi"].tap()
@@ -48,8 +57,11 @@ final class RoomSenseUITests: XCTestCase {
         let row = app.cells.staticTexts["Scan 3"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.tap()
-        XCTAssertTrue(app.staticTexts["2 titik terukur"].waitForExistence(timeout: 5) || app.staticTexts["2 TITIK TERUKUR"].exists)
+        XCTAssertTrue(app.staticTexts["3 titik terukur"].waitForExistence(timeout: 5) || app.staticTexts["3 TITIK TERUKUR"].exists)
         shot("3-detail")
+        app.buttons["Tinjauan spasial"].tap()
+        XCTAssertTrue(app.buttons["Lihat latensi tertinggi"].waitForExistence(timeout: 5))
+        shot("3b-tinjauan-manual")
     }
 
     func testReviewAndComparisonOfImportedWifiSessions() {

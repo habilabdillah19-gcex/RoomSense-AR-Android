@@ -150,6 +150,42 @@ final class ReviewTests: XCTestCase {
     }
 }
 
+/// The same cases as FloorMapTest.kt.
+final class FloorMapTests: XCTestCase {
+    private func point(_ i: Int, _ x: Float, _ z: Float, _ v: Double) -> RoomSample {
+        RoomSample(id: "p\(i)", sessionId: "s", index: i, timestampIso: t0, mode: .wifiRssi,
+                   reading: SensorReading(status: .valid, value: v, unit: "dBm", source: "test", timestampIso: t0), x: x, y: 0, z: z)
+    }
+    func testRoomSizeIsBoundedAndGrowsWithPoints() throws {
+        XCTAssertEqual(RoomSize(width: "3,5", depth: " 4 ")?.width, 3.5)
+        for bad in ["", "0", "101", "nan", "abc"] { XCTAssertNil(RoomSize(width: bad, depth: "4"), bad) }
+        let room = RoomSize()
+        XCTAssertEqual(room.bounds(with: [point(1, 1, 1, -50)]), ReviewBounds(minX: 0, maxX: 5, minV: 0, maxV: 4))
+        XCTAssertEqual(room.bounds(with: [point(1, -1, 6, -50)]), ReviewBounds(minX: -1, maxX: 5, minV: 0, maxV: 6))
+    }
+    func testTapIsRoundedToTenCentimetres() {
+        let view = ReviewViewport(bounds: RoomSize().bounds(with: []), projection: .top, width: 500, height: 400, padding: 0)
+        XCTAssertEqual(FloorMap.position(view, x: 123, y: 104), ManualPosition(x: 1.2, z: 3))
+        XCTAssertEqual(FloorMap.position(view, x: 0, y: 400).map { String($0.x) + String($0.z) }, "0.00.0")
+    }
+    func testEstimatesOnlyNearRealPoints() throws {
+        let bounds = ReviewBounds(minX: 0, maxX: 10, minV: 0, maxV: 4)
+        let cells = FloorMap.build([point(1, 1, 1, -40), point(2, 2, 1, -80)], in: bounds).cells
+        let mid = try XCTUnwrap(cells.min { hypot($0.x - 1.5, $0.z - 1) < hypot($1.x - 1.5, $1.z - 1) })
+        XCTAssertEqual(mid.value, -60, accuracy: 4)
+        XCTAssertTrue(cells.allSatisfy { (-80 ... -40).contains($0.value) && $0.x <= 2 + FloorMap.reachM })
+        XCTAssertTrue(cells.allSatisfy { (0...10).contains($0.x) && (0...4).contains($0.z) })
+    }
+    func testNeedsTwoDifferentSpotsAndRespectsLimit() {
+        let bounds = RoomSize().bounds(with: [])
+        XCTAssertTrue(FloorMap.build([point(1, 1, 1, -40), point(2, 1, 1, -50)], in: bounds).cells.isEmpty)
+        XCTAssertTrue(FloorMap.build([point(1, 0, 0, -40), point(2, 4, 4, -50)], in: bounds).cells.isEmpty)
+        let grid = (0..<900).map { point($0 + 1, Float($0 % 30), Float($0 / 30), -50) }
+        let count = FloorMap.build(grid, in: ReviewBounds(minX: 0, maxX: 29, minV: 0, maxV: 29)).cells.count
+        XCTAssertTrue((1000...FloorMap.maxCells).contains(count), "\(count)")
+    }
+}
+
 final class ComparisonTests: XCTestCase {
     func testStrongerWifiIsBetterInEitherOrder() throws {
         let old = session("old", [-80, -70]), new = session("new", [-60, -50], start: "2026-12-22T01:00:00.500Z")

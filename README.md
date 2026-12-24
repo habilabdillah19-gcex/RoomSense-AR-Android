@@ -1,3 +1,10 @@
+## v3.7.0 Android dan v1.1.0 iOS — P9 Manual 2D dengan sentuhan
+
+- Isi ukuran ruangan (lebar X dan panjang Z, 1–100 m) sebelum scan. Titik asal (0,0) adalah satu sudut ruangan. Ukuran ini hanya membantu menggambar peta dan tidak ikut diekspor.
+- Saat scan, **sentuh peta** di tempat Anda berdiri, lalu simpan titik. Posisi dibulatkan ke 10 cm. Kolom X/Z tetap dapat diketik.
+- **Estimasi area**: IDW pada bidang X/Z, muncul setelah ada dua posisi berbeda. Area yang lebih dari 1,25 m dari titik terdekat dibiarkan kosong. Dapat dimatikan, dan tersedia juga di tinjauan spasial sesi manual.
+- Estimasi tidak memperhitungkan dinding atau propagasi sinyal. Ekspor dan format JSON v1 tidak berubah dan hanya memuat titik asli.
+
 ## v3.6.0 Android dan v1.0.0 iOS — P8 lintas platform
 
 - **Bandingkan sesi** (Android dan iOS): dari detail sesi di riwayat, pilih sesi lain dengan mode dan unit yang sama, misalnya sebelum dan sesudah router dipindah. Menampilkan selisih rata-rata, titik terburuk, serta porsi titik baik/sedang/buruk. Sesi yang lebih lama selalu menjadi "Sebelum".

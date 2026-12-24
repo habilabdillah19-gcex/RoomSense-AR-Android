@@ -254,6 +254,10 @@ struct LiveValue: View {
 struct ManualPanel: View {
     @EnvironmentObject private var model: AppModel
     let session: ScanSession?
+    @AppStorage("room_width") private var roomWidth = "5"
+    @AppStorage("room_depth") private var roomDepth = "4"
+    @AppStorage("floor_area") private var showArea = true
+    @State private var field = FloorField()
     @State private var x = "0"
     @State private var z = "0"
     @FocusState private var editing: String?
@@ -261,14 +265,23 @@ struct ManualPanel: View {
     var body: some View {
         let points = session.map(SpatialReview.eligible) ?? []
         let position = ManualPosition(x: x, z: z)
+        let parsedRoom = RoomSize(width: roomWidth, depth: roomDepth)
+        let room = parsedRoom ?? RoomSize()
         Panel {
             Text("Pemetaan 2D manual").font(.headline)
-            Text("Tentukan titik asal (0,0) di ruangan. Ukur jarak X dan Z dalam meter dari titik itu, pindahkan perangkat, tunggu pembacaan stabil, lalu simpan titik.")
+            Text("Pilih satu sudut ruangan sebagai titik asal (0,0) dan isi ukuran ruangan. Saat scan, berdiri di satu tempat, sentuh tempat itu di peta, lalu simpan titik.")
                 .font(.caption).foregroundStyle(.secondary)
-            if model.scanning {
+            if !model.scanning {
                 HStack {
-                    field("X (m)", $x)
-                    field("Z (m)", $z)
+                    input("Lebar X (m)", $roomWidth, signed: false)
+                    input("Panjang Z (m)", $roomDepth, signed: false)
+                }
+                if editing != nil { Button("Selesai mengetik") { editing = nil }.font(.callout) }
+                if parsedRoom == nil { Text("Ukuran ruangan harus 1–100 m.").font(.caption).foregroundStyle(.red) }
+            } else {
+                HStack {
+                    input("X (m)", $x, signed: true)
+                    input("Z (m)", $z, signed: true)
                 }
                 if editing != nil { Button("Selesai mengetik") { editing = nil }.font(.callout) }
                 if position == nil { Text("Masukkan angka hingga ±1.000 m.").font(.caption).foregroundStyle(.red) }
@@ -283,25 +296,47 @@ struct ManualPanel: View {
                         .accessibilityIdentifier("savePoint")
                 }
             }
-            PointMap(points: points, projection: .top, selectedId: points.last?.id).frame(height: 210)
+            PointMap(points: points, projection: .top, room: room, target: model.scanning ? position : nil, field: field,
+                     onTapPosition: { p in
+                guard model.scanning else { return }
+                editing = nil
+                x = String(p.x)
+                z = String(p.z)
+            })
+            .frame(height: 260)
+            .accessibilityIdentifier("manualMap")
+            Toggle("Estimasi area di sekitar titik", isOn: $showArea).font(.caption)
             if let p = points.last {
                 Text("Titik #\(p.index) · X \(fixed(Double(p.x), 2)), Z \(fixed(Double(p.z), 2)) m · \(p.reading.displayText)").font(.caption)
             }
-            Text("Posisi tidak dilacak kamera. Warna adalah nilai sampel asli, bukan estimasi area.")
+            Text("Lingkaran adalah nilai asli. Area transparan adalah estimasi dari titik terdekat, muncul setelah dua posisi, dan tidak memperhitungkan dinding. Ekspor hanya memuat titik asli.")
                 .font(.caption2).foregroundStyle(.secondary)
+        }
+        // Readings arrive several times a second; the estimate only depends on the stored points.
+        .task(id: FieldInput(ids: points.map(\.id), room: room, show: showArea)) {
+            let bounds = room.bounds(with: points)
+            field = showArea ? await Task.detached { FloorMap.build(points, in: bounds) }.value : FloorField()
         }
     }
 
-    private func field(_ title: String, _ text: Binding<String>) -> some View {
+    private struct FieldInput: Equatable {
+        var ids: [String]
+        var room: RoomSize
+        var show: Bool
+    }
+
+    private func input(_ title: String, _ text: Binding<String>, signed: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.caption2).foregroundStyle(.secondary)
             HStack(spacing: 4) {
                 TextField(title, text: text)
                     .keyboardType(.decimalPad).textFieldStyle(.roundedBorder).focused($editing, equals: title)
                     .accessibilityIdentifier(title)
-                // The decimal pad has no minus key.
-                Button("±") { text.wrappedValue = Self.negated(text.wrappedValue) }
-                    .buttonStyle(.bordered).accessibilityLabel("Balik tanda \(title)")
+                if signed {
+                    // The decimal pad has no minus key.
+                    Button("±") { text.wrappedValue = Self.negated(text.wrappedValue) }
+                        .buttonStyle(.bordered).accessibilityLabel("Balik tanda \(title)")
+                }
             }
         }
     }

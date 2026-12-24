@@ -43,6 +43,11 @@ struct ReviewViewport {
          height / 2 + panY - (v - bounds.centerV) * pixelsPerMetre)
     }
 
+    func unproject(x: Double, y: Double) -> (x: Double, v: Double) {
+        ((x - width / 2 - panX) / pixelsPerMetre + bounds.centerX,
+         (height / 2 + panY - y) / pixelsPerMetre + bounds.centerV)
+    }
+
     func project(_ s: RoomSample) -> (x: Double, y: Double) {
         project(x: Double(s.x), v: projection.vertical(s))
     }
