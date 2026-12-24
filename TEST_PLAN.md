@@ -68,3 +68,28 @@
 4. Backup sesi manual dan ARCore, impor dalam v3.5.0, cek sumber koordinat benar, Y manual = 0, duplikat tidak ditimpa. Coba JSON v3.4.0 dan pastikan tetap dapat diimpor.
 5. Uji perangkat ARCore yang didukung: AR 3D masih berjalan, pindah ke Manual 2D saat tidak scanning, kembali ke AR 3D; hindari pergantian mode saat scan sedang berlangsung.
 6. Uji rotate tablet, background/resume, penolakan izin mikrofon, kegagalan pemeriksaan dukungan AR, dan pemulihan sesi selesai.
+
+## P8 — Android v3.6.0 dan iOS v1.0.0
+
+### Perbandingan sesi (Android dan iOS)
+- [ ] Buat dua sesi Wi-Fi/latensi pada rute yang sama, buka detail salah satunya, pilih **Bandingkan dengan sesi lain**. Cocokkan rata-rata dan titik terburuk dengan detail tiap sesi. Urutan Sebelum/Sesudah harus mengikuti waktu, bukan urutan pilihan.
+- [ ] Tombol nonaktif bila tidak ada sesi lain dengan mode dan unit yang sama (misalnya dBFS vs dB SPL).
+
+### Lintas platform
+- [ ] Backup dari Android, impor di iPhone; backup dari iPhone, impor di Android. Bandingkan jumlah titik, nilai dan XYZ. Impor ulang: semua duplikat.
+
+### iPhone/iPad fisik (simulator tidak memiliki ARKit)
+- [ ] Tolak lalu izinkan kamera dan mikrofon; Manual 2D tetap berjalan tanpa kamera.
+- [ ] AR 3D: titik muncul tiap 0,4 m dan tetap di tempatnya saat dilihat kembali; heatmap muncul di antara titik berdekatan.
+- [ ] Suara: nilai berubah saat tepuk tangan; sambungkan/lepas headset saat scan; terima panggilan saat scan (scan berakhir).
+- [ ] Latensi lokal: izin Jaringan Lokal muncul; port tertutup menampilkan Gagal, bukan nilai.
+- [ ] Kunci layar atau pindah aplikasi saat scan: sesi berakhir dan tersimpan.
+- [ ] Putar layar dan coba iPad; tombol Akhiri scan selalu terlihat.
+
+## P9 — Android v3.7.0 dan iOS v1.1.0: Manual 2D
+
+- [ ] Isi ukuran ruangan, mulai scan, sentuh peta di beberapa tempat dan simpan. Tanda silang mengikuti sentuhan; X/Z cocok dengan jarak sebenarnya (±10 cm dari titik yang disentuh).
+- [ ] Peta masih dapat digulir dengan jari yang dimulai di luar atau di atas peta; menggulir tidak memindahkan tanda silang.
+- [ ] Estimasi muncul setelah dua posisi, tidak mengisi area jauh, dan hilang saat sakelar dimatikan.
+- [ ] Ketik posisi di luar ruangan: peta melebar dan garis ruangan tetap.
+- [ ] Xiaomi Pad 7: ulangi dalam orientasi tegak dan mendatar.

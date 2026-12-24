@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.floor
 
@@ -55,6 +57,13 @@ fun SpatialReviewDialog(session: ScanSession, onDismiss: () -> Unit) {
     var panY by rememberSaveable(session.id, unit, projectionName) { mutableFloatStateOf(0f) }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     val bounds = remember(points, projection) { SpatialReview.bounds(points, projection) }
+    var showArea by rememberSaveable(session.id) { mutableStateOf(true) }
+    var field by remember { mutableStateOf(FloorMap.EMPTY) }
+    LaunchedEffect(points, manual, showArea) {
+        field = if (manual && showArea) withContext(Dispatchers.Default) {
+            FloorMap.build(points, FloorMap.reviewBounds(points))
+        } else FloorMap.EMPTY
+    }
     val rendered = remember(points, selected?.id, extreme?.id) { SpatialReview.renderSubset(points, selected?.id, extreme?.id) }
     val links = remember(rendered, manual) { if (manual) emptyList() else rendered.zipWithNext().filter { (a, b) -> SpatialReview.linked(a, b) } }
     val density = LocalDensity.current
@@ -85,7 +94,7 @@ fun SpatialReviewDialog(session: ScanSession, onDismiss: () -> Unit) {
                 HorizontalDivider()
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(if (manual) "Peta titik X/Z manual • posisi input pengguna, bukan hasil tracking atau GPS." else "Jejak sampel lokal ARCore • bukan denah atau GPS.", style = MaterialTheme.typography.bodySmall)
+                    Text(if (manual) "Peta titik X/Z manual • posisi input pengguna, bukan hasil tracking atau GPS." else "Jejak sampel lokal ${if (session.coordinateSource == CoordinateSource.ARKIT) "ARKit" else "ARCore"} • bukan denah atau GPS.", style = MaterialTheme.typography.bodySmall)
                     if (points.isEmpty()) {
                         Text("Tidak ada sampel dengan nilai dan koordinat yang valid.", style = MaterialTheme.typography.bodyMedium)
                     } else {
@@ -129,6 +138,7 @@ fun SpatialReviewDialog(session: ScanSession, onDismiss: () -> Unit) {
                                         panY = (panY + amount.y).coerceIn(-limitY, limitY)
                                     }
                                 }) {
+                                drawFloor(field, viewport, session.mode, unit)
                                 val step = viewport.gridMetres
                                 val gridColor = scheme.outlineVariant.copy(alpha = .45f)
                                 var x = floor(viewport.worldX(0f) / step) * step
@@ -176,6 +186,10 @@ fun SpatialReviewDialog(session: ScanSession, onDismiss: () -> Unit) {
                             else if (manual) "Geser untuk pan, sentuh titik untuk memilih. Titik tidak menyatakan jalur otomatis."
                             else "Geser untuk pan, sentuh titik untuk memilih. Garis hanya menghubungkan sampel berurutan yang berdekatan.",
                             style = MaterialTheme.typography.bodySmall)
+                        if (manual) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Estimasi area di sekitar titik", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            Switch(checked = showArea, onCheckedChange = { showArea = it })
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(String.format(Locale.US, "%.1f×", zoom), style = MaterialTheme.typography.labelLarge)
                             Slider(value = zoom, onValueChange = { zoom = it; if (it <= 1.01f) { panX = 0f; panY = 0f } },
@@ -216,7 +230,7 @@ fun SpatialReviewDialog(session: ScanSession, onDismiss: () -> Unit) {
                                 else -> "Lihat latensi tertinggi"
                             })
                         }
-                        Text(if (manual) "Sampel sensor asli dengan posisi 2D yang ditentukan pengguna. Tidak mengestimasi area di antara titik." else "Analisis sampel asli yang tersimpan; tidak mengembalikan anchor ke ruangan nyata dan tidak membuat estimasi baru.",
+                        Text(if (manual) "Lingkaran adalah sampel asli dengan posisi dari pengguna. Area transparan adalah estimasi dari titik terdekat dan tidak memperhitungkan dinding." else "Analisis sampel asli yang tersimpan; tidak mengembalikan anchor ke ruangan nyata dan tidak membuat estimasi baru.",
                             style = MaterialTheme.typography.bodySmall)
                     }
                 }

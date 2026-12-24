@@ -1,0 +1,78 @@
+name: Build iOS (RoomSense)
+
+on:
+  push:
+    branches: [main]
+    paths: ["ios/**", "shared/**", ".github/workflows/build-ios.yml"]
+  pull_request:
+    paths: ["ios/**", "shared/**", ".github/workflows/build-ios.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Cheap Linux job first: macOS minutes count ten times on a private repository.
+  core:
+    runs-on: ubuntu-latest
+    container: swift:6.0-noble
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test shared logic
+        run: swift test --package-path ios/Core
+
+  app:
+    needs: core
+    runs-on: macos-15
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Build unsigned IPA
+        run: |
+          set -o pipefail
+          xcodebuild -project RoomSense.xcodeproj -scheme RoomSense -sdk iphoneos -configuration Release \
+            -derivedDataPath /tmp/device CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO build \
+            | grep -E '(error|warning):|BUILD' | sort -u
+          APP=/tmp/device/Build/Products/Release-iphoneos/RoomSense.app
+          test "$(lipo -archs "$APP/RoomSense")" = arm64
+          test -f "$APP/PrivacyInfo.xcprivacy"
+          for key in NSCameraUsageDescription NSMicrophoneUsageDescription NSLocalNetworkUsageDescription; do
+            plutil -extract "$key" raw "$APP/Info.plist"
+          done
+          VERSION=$(plutil -extract CFBundleShortVersionString raw "$APP/Info.plist")
+          mkdir -p /tmp/ipa/Payload
+          cp -R "$APP" /tmp/ipa/Payload/
+          cd /tmp/ipa && zip -qry "RoomSense-iOS-v$VERSION-${{ github.run_number }}-unsigned.ipa" Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RoomSense-iOS-unsigned-ipa
+          path: /tmp/ipa/*.ipa
+          if-no-files-found: error
+          retention-days: 30
+      - name: UI test in simulator
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices available | grep -F "    iPhone 16 (" | tail -1 | grep -oE '[0-9A-F-]{36}')
+          xcodebuild test -project RoomSense.xcodeproj -scheme RoomSense -destination "id=$UDID" \
+            -derivedDataPath /tmp/sim -resultBundlePath /tmp/ui.xcresult CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO \
+            | grep -E 'error:|Test Case|TEST'
+      - name: Export screenshots
+        if: always()
+        run: xcrun xcresulttool export attachments --path /tmp/ui.xcresult --output-path /tmp/screens
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: RoomSense-iOS-screenshots
+          path: /tmp/screens
+          retention-days: 14

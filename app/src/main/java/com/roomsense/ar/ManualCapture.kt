@@ -6,11 +6,18 @@ import kotlin.math.abs
 /** Keep measured AR poses distinct from explicitly user-entered floor coordinates. */
 enum class CoordinateSource(val jsonLabel: String, val title: String) {
     ARCORE("ARCore local Cartesian; metres; Y-up; not GPS", "ARCore · posisi otomatis"),
+    /** Recorded by RoomSense for iOS. Android can review and export these sessions, never record them. */
+    ARKIT("ARKit local Cartesian; metres; Y-up; not GPS", "ARKit (iPhone/iPad) · posisi otomatis"),
     MANUAL("Manual local floor X/Z; metres; Y=0 placeholder; not GPS", "Manual 2D · posisi input pengguna");
 
     companion object {
         private const val MANUAL_PREFIX = "manual:"
-        fun fromFrameId(frameId: String) = if (frameId.startsWith(MANUAL_PREFIX)) MANUAL else ARCORE
+        private const val ARKIT_PREFIX = "arkit:"
+        fun fromFrameId(frameId: String) = when {
+            frameId.startsWith(MANUAL_PREFIX) -> MANUAL
+            frameId.startsWith(ARKIT_PREFIX) -> ARKIT
+            else -> ARCORE
+        }
         fun newManualFrameId() = MANUAL_PREFIX + UUID.randomUUID().toString()
     }
 }

@@ -3,7 +3,7 @@ package com.roomsense.ar
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** v1 session schema: explicit non-geographic ARCore or user-entered floor coordinates. */
+/** v1 session schema: explicit non-geographic ARCore, ARKit or user-entered floor coordinates. */
 object ExportCodec {
     fun csv(session: ScanSession): String = buildString {
         appendLine("session_id,session_name,frame_id,coordinate_system,session_started_at,session_ended_at,sample_id,index,timestamp_iso,measured_at,mode,status,value_numeric,unit,source,raw_dbfs,calibration_offset_db,label,pos_x_m,pos_y_m,pos_z_m")
